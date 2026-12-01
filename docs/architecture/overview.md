@@ -109,9 +109,14 @@ No Supabase project, migration, or Edge Function is created in this step.
 
 ## 6. Environment configuration
 
-- Web clients read public configuration only from `VITE_*` variables.
+- Web clients read public configuration only from `VITE_*` variables. The required values are
+  `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; `VITE_API_BASE_URL` is optional.
+- The parser fails fast at startup when required values are missing, a URL is malformed or not
+  HTTP(S), a URL contains embedded credentials, or a value looks like a service-role/secret key.
 - Android clients will read configuration from build-time values supplied by CI, never from
   committed secrets.
 - Supabase service-role keys and signing keys must never leave the server or a secure CI secret
   store.
 - Safe examples live in `apps/web/.env.example`; real values live in untracked files.
+- See [Environment configuration](../environments.md) for local, GitHub Actions, and Cloudflare
+  guidance.

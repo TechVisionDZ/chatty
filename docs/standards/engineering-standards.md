@@ -64,10 +64,14 @@ resource system (React copy modules, Android `strings.xml`). No lorem ipsum in s
 ## 6. Environment configuration
 
 - Public web configuration uses `VITE_`-prefixed variables, documented in `apps/web/.env.example`.
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are required; `VITE_API_BASE_URL` is
+  optional.
 - Committed example files contain empty placeholders only.
 - Real values live in untracked `.env.local` files or CI secret storage.
 - Configuration is read once at startup through a typed accessor, not scattered `import.meta.env`
-  reads.
+  reads. Missing required values or invalid URLs fail fast with an actionable error.
+- Never place service-role keys, secret keys, database passwords, or JWT secrets in a `VITE_*`
+  variable. See [Environment configuration](../environments.md).
 - Android build configuration will be injected at build time; no secrets are placed in
   `gradle.properties` or `BuildConfig` fields intended for distribution.
 

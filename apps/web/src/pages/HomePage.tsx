@@ -1,5 +1,4 @@
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
-import { env } from '@/lib/env';
 
 interface FoundationItem {
   readonly label: string;
@@ -7,8 +6,6 @@ interface FoundationItem {
   readonly status: string;
   readonly tone: StatusTone;
 }
-
-const backendConfigured = env.supabaseUrl !== undefined;
 
 const foundationItems: readonly FoundationItem[] = [
   {
@@ -31,11 +28,10 @@ const foundationItems: readonly FoundationItem[] = [
   },
   {
     label: 'Supabase backend',
-    description: backendConfigured
-      ? 'Local configuration detected. Integration begins in an approved later step.'
-      : 'No project configured. No keys, migrations, or remote resources exist yet.',
-    status: backendConfigured ? 'Configured' : 'Not configured',
-    tone: backendConfigured ? 'ready' : 'pending',
+    description:
+      'No project connected. The environment template is ready, but no keys, migrations, or remote resources exist yet.',
+    status: 'Not configured',
+    tone: 'pending',
   },
 ];
 

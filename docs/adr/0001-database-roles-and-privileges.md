@@ -34,8 +34,8 @@ schema, and by revoking `EXECUTE` from `PUBLIC` by default.
 4. **Least privilege for client roles.** `anon` receives no table privileges by default;
    `authenticated` receives only the operations its features require, enforced additionally by Row
    Level Security. `service_role` is server-only and is never exposed to a client application.
-5. **No privileged keys in clients.** Client builds use the anonymous key only. Service-role keys
-   stay in server-side infrastructure or CI secret storage.
+5. **No privileged keys in clients.** Client builds use only the Supabase publishable (client-safe)
+   key. Service-role keys stay in server-side infrastructure or CI secret storage.
 6. **Grants are part of the migration.** Any migration that creates a schema, function, table, or
    view also contains the matching grants and default-privilege statements in the same change.
 

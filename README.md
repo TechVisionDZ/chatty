@@ -37,9 +37,14 @@ The detailed rationale is recorded in [`docs/adr/0002-repository-and-module-stru
 
 ```bash
 npm install
-cp apps/web/.env.example apps/web/.env.local   # optional for local overrides
+cp apps/web/.env.example apps/web/.env.local   # then set the required public values
 npm run dev:web
 ```
+
+The web client validates required public configuration at startup and fails with an actionable
+message if a value is missing or malformed. See
+[Environment configuration](docs/environments.md) for the variable contract and future CI/deployment
+guidance.
 
 The development server listens on <http://localhost:5173>. The verify pipeline is:
 
@@ -68,6 +73,7 @@ Provide the SDK location through the `ANDROID_HOME` environment variable, or cre
 ## Documentation
 
 - [Architecture overview](docs/architecture/overview.md)
+- [Environment configuration](docs/environments.md)
 - [Engineering standards](docs/standards/engineering-standards.md)
 - [Security policy](docs/standards/security.md)
 - [Git and change conventions](docs/standards/git-and-change-management.md)
@@ -77,7 +83,8 @@ Provide the SDK location through the `ANDROID_HOME` environment variable, or cre
 
 - Never commit credentials, tokens, or service-role keys.
 - Never generate or commit signing keystores.
-- Only the Supabase anonymous key may ever be exposed to a client, and only from the environment.
+- Only the Supabase publishable (client-safe) key may ever be exposed to a client, and only from the
+  environment.
 - Real environment values belong in untracked `.env.local` files.
 
 See [`docs/standards/security.md`](docs/standards/security.md) for the full baseline.

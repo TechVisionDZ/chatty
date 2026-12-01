@@ -4,11 +4,12 @@ This directory holds architecture decisions, engineering standards, and project 
 Documentation is part of the deliverable: changes to architecture or conventions must update the
 matching document in the same change.
 
-| Path                       | Contents                                                   |
-| -------------------------- | ---------------------------------------------------------- |
-| `architecture/overview.md` | System shape, module boundaries, and technology decisions. |
-| `adr/`                     | Architecture decision records, one decision per file.      |
-| `standards/`               | Engineering, security, and change-management conventions.  |
+| Path                       | Contents                                                    |
+| -------------------------- | ----------------------------------------------------------- |
+| `architecture/overview.md` | System shape, module boundaries, and technology decisions.  |
+| `environments.md`          | Local, CI, and deployment environment configuration policy. |
+| `adr/`                     | Architecture decision records, one decision per file.       |
+| `standards/`               | Engineering, security, and change-management conventions.   |
 
 ## Writing rules
 

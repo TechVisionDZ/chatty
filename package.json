@@ -1,0 +1,29 @@
+{
+  "name": "global-social-network",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Global Social Network — monorepo foundation for the web, Android, and Supabase platforms.",
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.12.0",
+    "npm": ">=10.9.0"
+  },
+  "scripts": {
+    "dev:web": "npm run dev --workspace @gsn/web",
+    "build:web": "npm run build --workspace @gsn/web",
+    "preview:web": "npm run preview --workspace @gsn/web",
+    "lint:web": "npm run lint --workspace @gsn/web",
+    "typecheck:web": "npm run typecheck --workspace @gsn/web",
+    "test:web": "npm run test --workspace @gsn/web",
+    "verify:web": "npm run lint:web && npm run typecheck:web && npm run test:web && npm run build:web && npm run format:check",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "3.10.1",
+    "prettier-plugin-tailwindcss": "0.8.1"
+  }
+}

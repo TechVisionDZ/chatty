@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# Global Social Network — repository ignore rules
+# Never commit real credentials, signing material, or build output.
+# ---------------------------------------------------------------------------
+
+# Node.js / web
+node_modules/
+dist/
+dist-ssr/
+coverage/
+.vite/
+.vitest/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files (only the committed examples are tracked)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+*.apk
+*.aab
+*.hprof
+
+# Signing material — must never be generated or committed in this step
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# Supabase local state
+supabase/.branches/
+supabase/.temp/
+supabase/.env
+
+# IDEs and OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

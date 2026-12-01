@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+package-lock.json
+.gradle/
+**/build/
+apps/android/gradle/wrapper/
+gradlew
+gradlew.bat

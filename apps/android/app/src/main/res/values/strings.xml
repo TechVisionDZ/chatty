@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Global Social Network</string>
+    <string name="brand_mark">GSN</string>
+
+    <string name="home_phase_label">Phase 01 · Foundation</string>
+    <string name="home_headline">Global Social Network</string>
+    <string name="home_summary">A shared social platform built as a modular monolith: one repository, two native-quality clients, and a single Supabase backend.</string>
+    <string name="home_foundation_heading">Foundation status</string>
+    <string name="home_shell_note">This shell exists to prove the toolchain. Authentication, feeds, messaging, and database integration are intentionally absent and will be introduced only after the foundation is reviewed.</string>
+
+    <string name="foundation_web">Web client</string>
+    <string name="foundation_web_description">React, TypeScript, Vite, and Tailwind CSS 4 with strict type and lint gates.</string>
+    <string name="foundation_android">Android client</string>
+    <string name="foundation_android_description">Kotlin, Jetpack Compose, and Material 3 organized by Clean Architecture layers.</string>
+    <string name="foundation_backend">Supabase backend</string>
+    <string name="foundation_backend_description">No project configured. No keys, migrations, or remote resources exist yet.</string>
+
+    <string name="status_ready">Ready</string>
+    <string name="status_not_connected">Not connected</string>
+</resources>

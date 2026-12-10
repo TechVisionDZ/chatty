@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserProfile",
+  "type": "object",
+  "required": [
+    "id",
+    "username",
+    "display_name",
+    "created_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_]{3,30}$"
+    },
+    "display_name": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "bio": {
+      "type": "string",
+      "maxLength": 255
+    },
+    "avatar_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "cover_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "is_private": {
+      "type": "boolean",
+      "default": false
+    },
+    "followers_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "following_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

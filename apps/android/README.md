@@ -1,63 +1,68 @@
 # Android application
 
 Kotlin + Jetpack Compose + Material 3 Android client, organized by Clean Architecture layers inside
-a single `:app` Gradle module.
+a single `:app` Gradle module. See [`docs/MOBILE_SETUP.md`](../../docs/MOBILE_SETUP.md) for full
+setup and feature status.
 
 ## Toolchain
 
-| Item        | Value                                                   |
-| ----------- | ------------------------------------------------------- |
-| Gradle      | 9.6.0 (wrapper committed)                               |
-| AGP         | 9.5.3 (built-in Kotlin support enabled)                 |
-| Kotlin      | 2.4.21 (pinned through the buildscript classpath)       |
-| Compose BOM | 2026.09.00 (latest BOM compatible with compileSdk 37.0) |
-| compileSdk  | 37                                                      |
-| targetSdk   | 36 (Android 16+)                                        |
-| minSdk      | 26                                                      |
-| Java / JVM  | 17                                                      |
+| Item        | Value                     |
+| ----------- | ------------------------- |
+| Gradle      | 9.6.0 (wrapper committed) |
+| AGP         | 9.5.3                     |
+| Kotlin      | 2.4.21                    |
+| Compose BOM | 2026.09.00                |
+| compileSdk  | 37                        |
+| targetSdk   | 36 (Android 16+)          |
+| minSdk      | 26                        |
+| JVM target  | 17                        |
 
-`compileSdk` is 37 because current AndroidX artifacts (Compose 1.13, core-ktx 1.19) require it.
-`targetSdk` stays at the approved Android 16 baseline (API 36).
+`compileSdk` is 37 because current AndroidX artifacts require it; `targetSdk` stays at 36.
 
 ## Local setup
 
-1. Install a JDK 17 or newer (JDK 17 is the validated baseline) and make it available to Gradle.
-2. Install Android SDK Platform 36 and 37 plus Build Tools 36.0.0 and 37.0.0.
-3. Either export `ANDROID_HOME`, or create an untracked `local.properties` file:
+1. Install JDK 17 or newer and Android SDK Platform 37 plus Build Tools 37.0.0.
+2. Set `ANDROID_HOME` or create an untracked `apps/android/local.properties`:
 
    ```properties
    sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk
+   CHATTY_SUPABASE_URL=https://your-project.supabase.co
+   CHATTY_SUPABASE_ANON_KEY=your-publishable-key
    ```
 
-4. Build and test:
+   The Supabase values may instead be provided as Gradle properties (`-PCHATTY_SUPABASE_URL=...`) or
+   environment variables of the same names. Only the publishable/anon key belongs in the app; never
+   commit real keys. If absent, the app builds and shows setup instructions.
+
+3. Build and test:
 
    ```bash
-   ./gradlew :app:assembleDebug
-   ./gradlew :app:testDebugUnitTest
+   ./gradlew :app:testDebugUnitTest :app:assembleDebug
    ```
 
-The `debug` build uses the default debug signing configuration created by the Android SDK. No
-release keystore exists in this repository, and release signing is out of scope.
+   On Windows PowerShell use `.\gradlew.bat`. The local verification passed with 4 unit tests and a
+   debug APK. Debug builds use the default Android debug signing key; release signing is not
+   configured.
 
-## Package structure
+## Implemented
 
-```
-com.chatty.app
-├── GlobalSocialNetworkApp.kt      Application entry point
-├── MainActivity.kt               Compose host activity
-├── core/
-│   ├── designsystem/theme/       Brand colors and the single Material 3 theme
-│   └── logging/                  Logging facade
-└── feature/home/
-    ├── data/                     Repositories and data sources (future)
-    ├── domain/                   Pure Kotlin models and use cases
-    └── presentation/             UiState, ViewModel, and Compose screens
-```
+- `core/network/SupabaseClient.kt` — Auth + PostgREST client built from generated `BuildConfig`
+  values; `isConfigured` guard.
+- `feature/auth` — email/password sign-in, registration, password recovery, session restore,
+  sign-out via Supabase Auth.
+- `feature/profile` — profile model, PostgREST repository reading `chatty.profiles`, ViewModel,
+  Compose profile screen with loading/error/retry and sign-out.
+- `MainActivity` — chooses configuration screen, auth flow, or signed-in profile.
 
-Dependencies are declared only in `gradle/libs.versions.toml`; module build files reference catalog
-aliases. Do not hard-code versions in module scripts.
+The backend's `chatty` schema must be exposed in the remote Data API for the profile read to work
+against the hosted project.
 
-## Scope of this step
+## Legacy Phase 01 shell (still tested, not routed)
 
-No networking, authentication, persistence, or product UI is implemented. The manifest declares no
-`INTERNET` permission yet.
+`feature/home` (`HomeRoute`, `HomeScreen`, `HomeViewModel`, `GetFoundationSnapshotUseCase`) and its
+two unit tests remain from the foundation step. `MainActivity` no longer opens `HomeRoute`.
+
+## Not yet implemented
+
+Feed, posts, comments, stories, messaging, communities, notifications, settings, moderation/admin,
+media uploads, push notifications, and deep links. The web client is the feature reference.

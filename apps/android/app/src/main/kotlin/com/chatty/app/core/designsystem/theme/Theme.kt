@@ -8,11 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
-    primary = BrandIndigo,
+    primary = ElectricBlue,
     onPrimary = Color.White,
-    primaryContainer = BrandIndigoContainer,
+    primaryContainer = ElectricBlueContainer,
     onPrimaryContainer = Slate900,
-    secondary = Emerald700,
+    secondary = IceCyanDark,
     onSecondary = Color.White,
     background = Slate50,
     onBackground = Slate900,
@@ -25,11 +25,11 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = BrandIndigoLight,
+    primary = ElectricBlueLight,
     onPrimary = Slate950,
-    primaryContainer = BrandIndigoContainerDark,
-    onPrimaryContainer = BrandIndigoContainer,
-    secondary = Emerald300,
+    primaryContainer = ElectricBlueContainerDark,
+    onPrimaryContainer = ElectricBlueContainer,
+    secondary = IceCyan,
     onSecondary = Slate950,
     background = Slate950,
     onBackground = Slate50,
@@ -42,10 +42,7 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 /**
- * Single Material 3 theme for the application.
- *
- * Dynamic color is intentionally not enabled so brand presentation stays
- * deterministic across devices and matches the web client.
+ * Single Material 3 theme for Chatty implementing the iOS Liquid Glass brand palette.
  */
 @Composable
 fun GlobalSocialNetworkTheme(

@@ -1,8 +1,9 @@
 # Environment Configuration
 
-This document defines how Chatty handles public web configuration. It is a policy and
-future-operations guide only: no GitHub Actions workflow, Cloudflare project, or Supabase project
-is configured in Phase 01.
+This document defines how Chatty handles public web configuration. Workflows now exist under
+`.github/workflows`; no Cloudflare project, custom domain, or Supabase remote migration is
+configured by this repository. See `docs/ENVIRONMENT_VARIABLES.md` for the current CI variable
+names and steps.
 
 ## Principles
 
@@ -50,9 +51,7 @@ Level Security.
 Use only development values from the Supabase CLI local stack or an approved development project.
 Do not paste production service-role keys into the web application.
 
-## GitHub Actions (future)
-
-Not configured in this step. When CI is authorized:
+## GitHub Actions
 
 - Store public build values as repository or environment variables (or as secrets if the owner
   prefers centralized protection). Do not echo them.

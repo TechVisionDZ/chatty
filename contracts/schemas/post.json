@@ -2,12 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Post",
   "type": "object",
-  "required": [
-    "id",
-    "author_id",
-    "content",
-    "created_at"
-  ],
+  "required": ["id", "author_id", "content", "created_at"],
   "properties": {
     "id": {
       "type": "string",

@@ -1,0 +1,78 @@
+name: Database SQL Tests
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sql-tests:
+    name: Migrations, RLS and concurrency tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          # Disposable test container only; never reused as a real credential.
+          POSTGRES_PASSWORD: chatty-ci-test
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: chatty-ci-test
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Apply bootstrap, migrations, reconciliation and SQL tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/local_bootstrap.sql
+          for migration in $(find supabase/migrations -maxdepth 1 -name '*.sql' | sort); do
+            name="$(basename "$migration")"
+            if [ "$name" = "20260301000006_social_graph_functions_and_block_isolation.sql" ]; then
+              psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/reconciliation_fixture.sql
+            fi
+            psql -v ON_ERROR_STOP=1 -X -q -f "$migration"
+            if [ "$name" = "20260301000006_social_graph_functions_and_block_isolation.sql" ]; then
+              psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/reconciliation_assert.sql
+            fi
+          done
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/social_graph_rpc_test.sql
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/features_rls_test.sql
+
+      - name: Run concurrency tests
+        env:
+          PSQL: psql
+        run: node supabase/tests/run-concurrency-tests.mjs

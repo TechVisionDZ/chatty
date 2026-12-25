@@ -8,6 +8,17 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 
+/** Schema that holds every Chatty table and database function (RPC). */
+internal const val CHATTY_SCHEMA: String = "chatty"
+
+/**
+ * Points PostgREST at the chatty schema. RPC calls have no per-call schema argument,
+ * so they always resolve against the configured default schema.
+ */
+internal fun Postgrest.Config.configureChattySchema() {
+    defaultSchema = CHATTY_SCHEMA
+}
+
 /** Singleton Supabase client for the Android application. */
 object SupabaseClientInstance {
     /** True when the build received both a Supabase URL and a publishable/anon key. */
@@ -23,7 +34,9 @@ object SupabaseClientInstance {
             supabaseKey = supabaseKey.ifBlank { "placeholder-anon-key" },
         ) {
             install(Auth)
-            install(Postgrest)
+            install(Postgrest) {
+                configureChattySchema()
+            }
         }
 
     /** Shared HTTP client used for Storage REST calls with explicit content types. */

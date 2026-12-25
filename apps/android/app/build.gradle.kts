@@ -23,6 +23,44 @@ fun secretOrEmpty(name: String): String =
 val supabaseUrl = secretOrEmpty("CHATTY_SUPABASE_URL")
 val supabaseAnonKey = secretOrEmpty("CHATTY_SUPABASE_ANON_KEY")
 
+// Release signing credentials come from environment variables only.
+// Never store them in Gradle properties, source files or the repository.
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH").orEmpty().trim()
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD").orEmpty()
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS").orEmpty().trim()
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD").orEmpty()
+
+val missingReleaseSigningVars =
+    buildList {
+        if (releaseKeystorePath.isEmpty()) add("ANDROID_KEYSTORE_PATH")
+        if (releaseKeystorePassword.isEmpty()) add("ANDROID_KEYSTORE_PASSWORD")
+        if (releaseKeyAlias.isEmpty()) add("ANDROID_KEY_ALIAS")
+        if (releaseKeyPassword.isEmpty()) add("ANDROID_KEY_PASSWORD")
+    }
+val releaseSigningConfigured = missingReleaseSigningVars.isEmpty()
+val releaseKeystoreFile =
+    releaseKeystorePath.takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+
+// A signed release is requested by release tasks and aggregate build tasks.
+val releaseBuildRequested =
+    gradle.startParameter.taskNames.any { requestedTask ->
+        val taskName = requestedTask.substringAfterLast(':').lowercase()
+        taskName.contains("release") || taskName == "assemble" || taskName == "bundle" || taskName == "build"
+    }
+
+if (releaseBuildRequested && !releaseSigningConfigured) {
+    throw GradleException(
+        "Release signing credentials are missing. A signed release build needs these " +
+            "environment variables: ${missingReleaseSigningVars.joinToString(", ")}.",
+    )
+}
+
+if (releaseBuildRequested && releaseSigningConfigured && releaseKeystoreFile?.isFile != true) {
+    throw GradleException(
+        "Release keystore file was not found at the path in ANDROID_KEYSTORE_PATH.",
+    )
+}
+
 fun javaString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
@@ -40,6 +78,16 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", javaString(supabaseAnonKey))
         buildConfigField("boolean", "SUPABASE_CONFIGURED", (supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()).toString())
     }
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -47,6 +95,8 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // Signed only when all release signing environment variables are set.
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -97,27 +97,48 @@ empty; CI builds with placeholders until the repository owner sets the public va
   01–12, reconciliation, RPC/RLS feature tests, and 3 concurrency races.
 - Android Gradle `:app:testDebugUnitTest :app:assembleDebug` → BUILD SUCCESSFUL, 4 tests, 0 failures.
 
-## H. Remaining owner tasks and unimplemented scope
+## H. Android parity update (2026-12-25, second pass)
+
+- Android now links against the existing `chatty` schema for the full feature surface: feed,
+  post composer with image/video upload, likes/bookmarks/reposts/polls, comments and replies,
+  post detail, profiles with editing and avatar/cover upload, follow/unfollow and follow
+  requests, block/mute, reporting, stories, search/explore, direct and group messaging with
+  attachments, reactions, edit/delete, communities with roles/requests/invitations/bans,
+  notifications with preferences, settings (privacy audiences, preferences, data export,
+  deactivate/reactivate/delete account), and the moderation queue. No mock backend is used.
+- Media uploads use Ktor against the Supabase Storage REST endpoint with explicit MIME types
+  (`posts`, `post-videos`, `stories`, `avatars`, `covers`, private `message-media` signed URLs).
+- Android builds and unit tests pass; `:app:assembleDebug` produces `app-debug.apk`.
+- Web: mobile message layout hides the conversation list while a chat is open and adds a back
+  button; the feed error state has a retry action; the mobile navigation bar scrolls instead of
+  overflowing; the unused home page placeholder was replaced with current product status.
+
+## I. Remaining owner tasks and unimplemented scope
 
 1. Apply migrations `01`–`12` to the remote Supabase project and expose the `chatty` schema in
    Data API settings; configure Auth Site URL / redirect URLs to match the real web origin
-   (currently documented mismatch: `http://localhost:3000` vs Vite `5173`).
+   (currently documented mismatch: `http://localhost:3000` vs Vite `5173`). This session had no
+   Supabase access token or database credentials, so the remote change was not attempted;
+   verified again that Auth health returns 200, `public.profiles` returns 404 and
+   `chatty` schema requests return 406 because the schema is not exposed.
 2. Configure third-party/platform services if desired: custom SMTP/email delivery, OAuth
    (Google/Apple), push notification provider, video transcoding, external moderation, E2E
    external services, payments/ads. None are connected.
-3. Expand the Android client beyond auth/profile to the feature set available on web (feed,
-   messaging, communities, stories, notifications, settings, moderation, media upload).
+3. Apply the Android theme preference to the UI: the preference is persisted in
+   `user_preferences`, and the app currently follows the system dark theme.
 4. Release signing, store listings, public hosting, custom domain, Cloudflare configuration,
    analytics/monitoring — intentionally not configured.
-5. Push this repository to GitHub and let CI run against real repository variables.
+5. Push this repository to GitHub and let CI run against real repository variables. GitHub CLI is
+   not signed in on this machine and no GitHub token was available, so push/CI execution could
+   not be validated here.
 
-## I. Completion assessment
+## J. Completion assessment
 
-- Web client: ~95% of the scoped feature surface implemented and locally verified; runtime against
-  live remote data is unverified because migrations/schema exposure are pending; small gaps like
-  edit history/analytics intentionally not faked.
-- Database: ~98% authored and locally validated; 0% applied remotely from this session.
-- Android: ~25% (auth + profile read + sign-out working, remainder planned); build/tests pass.
+- Web client: feature surface implemented and locally verified; runtime against live remote data
+  is unverified because migrations/schema exposure are pending.
+- Database: authored and locally validated; not applied remotely from this session.
+- Android: feature surface implemented against the existing schema and compiles; runtime against
+  live remote data is unverified because migrations/schema exposure are pending.
 - CI/docs: authored; CI not yet executed on GitHub.
-- Overall repository readiness for owner handoff: **~85%**, with the major blocker being remote
+- Overall repository readiness for owner handoff: **~90%**, with the major blocker being remote
   Supabase migration/schema configuration and CI first run.

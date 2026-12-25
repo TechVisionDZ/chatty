@@ -167,7 +167,7 @@ export function AppShell({
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Mobile primary"
-        className="sticky bottom-0 z-30 flex items-center justify-around border-t border-slate-200/80 bg-white/95 px-1 py-1.5 backdrop-blur-md md:hidden dark:border-slate-800/80 dark:bg-slate-950/95"
+        className="sticky bottom-0 z-30 flex items-center gap-1 overflow-x-auto border-t border-slate-200/80 bg-white/95 px-2 py-1.5 backdrop-blur-md md:hidden dark:border-slate-800/80 dark:bg-slate-950/95"
       >
         {nav.map((item) => {
           const active = isActive(currentPath, item);
@@ -179,8 +179,8 @@ export function AppShell({
               aria-label={item.label}
               className={
                 active
-                  ? 'flex flex-col items-center rounded-lg px-2 py-1 text-[10px] font-semibold text-electric-blue-600 dark:text-ice-cyan-400'
-                  : 'flex flex-col items-center rounded-lg px-2 py-1 text-[10px] text-slate-500 dark:text-slate-400'
+                  ? 'flex shrink-0 flex-col items-center rounded-lg px-2.5 py-1 text-[10px] font-semibold text-electric-blue-600 dark:text-ice-cyan-400'
+                  : 'flex shrink-0 flex-col items-center rounded-lg px-2.5 py-1 text-[10px] text-slate-500 dark:text-slate-400'
               }
             >
               <span aria-hidden="true" className="text-base">

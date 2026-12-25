@@ -381,7 +381,7 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
 
   return (
     <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className="space-y-3">
+      <aside className={`space-y-3 ${conversationId ? 'hidden lg:block' : ''}`}>
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-semibold tracking-tight">Messages</h1>
           <button
@@ -453,7 +453,11 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
         )}
       </aside>
 
-      <section className="flex min-h-[60vh] flex-col rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800/80 dark:bg-slate-900/60">
+      <section
+        className={`min-h-[60vh] flex-col rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800/80 dark:bg-slate-900/60 ${
+          conversationId ? 'flex' : 'hidden lg:flex'
+        }`}
+      >
         {error && (
           <div role="alert" className={`m-3 ${alertClass}`}>
             {error}
@@ -466,6 +470,14 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
         ) : (
           <>
             <header className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 p-3 dark:border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => navigate('messages')}
+                className={`${btnSecondary} lg:hidden`}
+                aria-label="Back to conversations"
+              >
+                ←
+              </button>
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-semibold">
                   {conversationTitle(active, currentUserId)}

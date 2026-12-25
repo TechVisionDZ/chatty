@@ -84,8 +84,14 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
         )}
 
         {error && (
-          <div role="alert" className={alertClass}>
-            {error}
+          <div
+            role="alert"
+            className={`flex flex-wrap items-center justify-between gap-2 ${alertClass}`}
+          >
+            <span>{error}</span>
+            <button type="button" onClick={() => void refresh()} className={btnSecondary}>
+              Try again
+            </button>
           </div>
         )}
 

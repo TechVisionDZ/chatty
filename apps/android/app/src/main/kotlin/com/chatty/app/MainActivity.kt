@@ -2,20 +2,35 @@ package com.chatty.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,7 +39,18 @@ import com.chatty.app.core.designsystem.theme.GlobalSocialNetworkTheme
 import com.chatty.app.core.network.SupabaseClientInstance
 import com.chatty.app.feature.auth.presentation.AuthRoute
 import com.chatty.app.feature.auth.presentation.AuthViewModel
+import com.chatty.app.feature.communities.presentation.CommunitiesRoute
+import com.chatty.app.feature.communities.presentation.CommunityDetailRoute
+import com.chatty.app.feature.compose.presentation.ComposeRoute
+import com.chatty.app.feature.explore.presentation.ExploreRoute
+import com.chatty.app.feature.feed.presentation.FeedRoute
+import com.chatty.app.feature.messages.presentation.ChatRoute
+import com.chatty.app.feature.messages.presentation.MessagesRoute
+import com.chatty.app.feature.moderation.presentation.ModerationRoute
+import com.chatty.app.feature.notifications.presentation.NotificationsRoute
+import com.chatty.app.feature.post.presentation.PostDetailRoute
 import com.chatty.app.feature.profile.presentation.UserProfileRoute
+import com.chatty.app.feature.settings.presentation.SettingsRoute
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,7 +64,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Chooses between setup instructions, authentication, and the signed-in profile. */
+/** Chooses between setup instructions, authentication, and the signed-in application shell. */
 @Composable
 fun ChattyApp(authViewModel: AuthViewModel = viewModel()) {
     if (!SupabaseClientInstance.isConfigured) {
@@ -50,7 +76,148 @@ fun ChattyApp(authViewModel: AuthViewModel = viewModel()) {
     if (user == null) {
         AuthRoute(viewModel = authViewModel)
     } else {
-        UserProfileRoute(userId = user.id, onSignOut = authViewModel::logout)
+        ChattyShell(userId = user.id, onSignOut = authViewModel::logout)
+    }
+}
+
+sealed interface ChattyScreen {
+    data object Feed : ChattyScreen
+    data object Explore : ChattyScreen
+    data class Compose(val quotedPostId: String? = null, val communityId: String? = null) : ChattyScreen
+    data object Messages : ChattyScreen
+    data object Communities : ChattyScreen
+    data class Profile(val userId: String) : ChattyScreen
+    data object Notifications : ChattyScreen
+    data class PostDetail(val postId: String) : ChattyScreen
+    data class Chat(val conversationId: String) : ChattyScreen
+    data class CommunityDetail(val communityId: String) : ChattyScreen
+    data object Settings : ChattyScreen
+    data object Moderation : ChattyScreen
+}
+
+@Composable
+private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
+    val stack = remember { mutableStateListOf<ChattyScreen>(ChattyScreen.Feed) }
+    val current = stack.last()
+
+    fun navigate(screen: ChattyScreen) {
+        stack.add(screen)
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    fun selectRoot(screen: ChattyScreen) {
+        stack.clear()
+        stack.add(screen)
+    }
+
+    BackHandler(enabled = stack.size > 1) { back() }
+
+    Scaffold(
+        bottomBar = {
+            if (stack.size == 1) {
+                val tabs: List<Triple<ChattyScreen, String, ImageVector>> = listOf(
+                    Triple(ChattyScreen.Feed, "Home", Icons.Filled.Home),
+                    Triple(ChattyScreen.Explore, "Explore", Icons.Filled.Search),
+                    Triple(ChattyScreen.Compose(), "Post", Icons.Filled.AddCircle),
+                    Triple(ChattyScreen.Messages, "Chats", Icons.Filled.ChatBubble),
+                    Triple(ChattyScreen.Communities, "Groups", Icons.Filled.Groups),
+                    Triple(ChattyScreen.Profile(userId), "Me", Icons.Filled.Person),
+                )
+                NavigationBar {
+                    tabs.forEach { (screen, label, icon) ->
+                        NavigationBarItem(
+                            selected = current == screen,
+                            onClick = { selectRoot(screen) },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            when (current) {
+                ChattyScreen.Feed -> FeedRoute(
+                    viewerId = userId,
+                    onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
+                    onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                    onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
+                    onOpenNotifications = { navigate(ChattyScreen.Notifications) },
+                )
+                ChattyScreen.Explore -> ExploreRoute(
+                    viewerId = userId,
+                    onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
+                    onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                    onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
+                    onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
+                )
+                is ChattyScreen.Compose -> ComposeRoute(
+                    viewerId = userId,
+                    quotedPostId = current.quotedPostId,
+                    onPublished = { postId ->
+                        if (stack.size > 1) stack.removeAt(stack.lastIndex) else stack.clear()
+                        if (stack.isEmpty()) stack.add(ChattyScreen.Feed)
+                        navigate(ChattyScreen.PostDetail(postId))
+                    },
+                    onBack = { back() },
+                )
+                ChattyScreen.Messages -> MessagesRoute(
+                    viewerId = userId,
+                    onOpenConversation = { id, _ -> navigate(ChattyScreen.Chat(id)) },
+                )
+                ChattyScreen.Communities -> CommunitiesRoute(
+                    viewerId = userId,
+                    onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
+                )
+                is ChattyScreen.Profile -> UserProfileRoute(
+                    userId = current.userId,
+                    viewerId = userId,
+                    onBack = if (stack.size > 1) ({ back() }) else null,
+                    onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
+                    onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                    onOpenSettings = { navigate(ChattyScreen.Settings) },
+                    onOpenModeration = { navigate(ChattyScreen.Moderation) },
+                    onOpenConversation = { id, _ -> navigate(ChattyScreen.Chat(id)) },
+                    onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
+                )
+                ChattyScreen.Notifications -> NotificationsRoute(
+                    viewerId = userId,
+                    onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
+                )
+                is ChattyScreen.PostDetail -> PostDetailRoute(
+                    postId = current.postId,
+                    viewerId = userId,
+                    onBack = { back() },
+                    onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                    onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
+                )
+                is ChattyScreen.Chat -> ChatRoute(
+                    conversationId = current.conversationId,
+                    viewerId = userId,
+                    onBack = { back() },
+                )
+                is ChattyScreen.CommunityDetail -> CommunityDetailRoute(
+                    communityId = current.communityId,
+                    viewerId = userId,
+                    onBack = { back() },
+                    onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
+                    onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                    onComposeInCommunity = { navigate(ChattyScreen.Compose(communityId = it)) },
+                    onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
+                )
+                ChattyScreen.Settings -> SettingsRoute(
+                    viewerId = userId,
+                    onBack = { back() },
+                    onDeleted = onSignOut,
+                    onOpenModeration = { navigate(ChattyScreen.Moderation) },
+                )
+                ChattyScreen.Moderation -> ModerationRoute(onBack = { back() })
+            }
+        }
     }
 }
 

@@ -14,16 +14,19 @@ database schema, the API contracts, and the engineering documentation.
 ## Implemented in this repository
 
 - **Web (`apps/web`)** — React 19, TypeScript, Vite, Tailwind CSS 4. Email/password auth, feed,
-  post composer (text, media, polls, visibility, community, quote/repost, location, link), post
-  detail with nested comments and likes, hashtag/user search and trending hashtags from the
+  post composer (text, media, polls, visibility, community, quote/repost, location, link), post detail with nested comments and likes, hashtag/user search and trending hashtags from the
   database, profiles with follow/block/mute and editing, stories bar/viewer, direct and group
   messaging with attachments and reactions, communities with roles/join requests/invitations/bans,
   notifications with preferences, settings (theme, privacy, data export, deactivate/reactivate,
-  delete account), admin/moderation console, and legal pages.
+  delete account), admin/moderation console, and legal pages. The mobile message view shows one
+  pane at a time and the mobile navigation bar scrolls when there are many items.
 - **Android (`apps/android`)** — Kotlin, Jetpack Compose, Material 3. Email/password sign-in,
-  registration, password recovery, session restore, sign-out, and loading the signed-in user's
-  profile from `chatty.profiles` through Supabase Auth/PostgREST. Full social features on Android
-  are not yet built (see status report).
+  registration, password recovery, session restore, and sign-out plus feed, stories, post
+  composer with image/video upload, comments/replies, likes/bookmarks/reposts/polls, profiles and
+  editing, follow/block/mute, search/explore, direct and group messaging with attachments and
+  reactions, communities, notifications, settings and account lifecycle, reporting, and the
+  moderation queue. All reads and writes use the existing `chatty` tables, RPCs, RLS and Storage
+  buckets.
 - **Database (`supabase/migrations`)** — 12 ordered SQL migrations for the `chatty` schema with RLS,
   grants, constraints, triggers, and server-side RPCs for all core features, moderation, admin,
   settings, search, account lifecycle, and storage policies.

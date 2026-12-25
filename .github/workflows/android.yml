@@ -48,7 +48,9 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0" "platforms;android-36" "build-tools;36.0.0"
+          # API 37 is published with a minor version, so its package name is
+          # platforms;android-37.0, not platforms;android-37.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Decode release keystore
         if: env.RELEASE_SIGNING_AVAILABLE == 'true'

@@ -1,0 +1,197 @@
+name: Sync Supabase Migration History
+
+# Manually triggered only. This workflow marks the 12 already-applied Chatty
+# migrations as applied in supabase_migrations.schema_migrations.
+# It never executes migration SQL files and never runs db push, migration up,
+# or db reset.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migration-history-sync
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: eipzeawewoyxtkrxexps
+  SUPABASE_CLI_VERSION: 3.8.0
+  EXPECTED_VERSIONS: |
+    20260301000001
+    20260301000002
+    20260301000003
+    20260301000004
+    20260301000005
+    20260301000006
+    20260301000007
+    20260301000008
+    20260301000009
+    20260301000010
+    20260301000011
+    20260301000012
+
+jobs:
+  sync-migration-history:
+    name: Mark 12 applied migrations in history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Verify authentication secret is configured
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::error::Repository secret SUPABASE_ACCESS_TOKEN is missing or empty."
+            exit 1
+          fi
+          echo "SUPABASE_ACCESS_TOKEN is configured."
+
+      - name: Show pinned Supabase CLI version
+        run: |
+          set -euo pipefail
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" --version
+
+      - name: Verify local migration files and expected versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=(supabase/migrations/*.sql)
+          if [ "${#files[@]}" -ne 12 ]; then
+            echo "::error::Expected exactly 12 SQL files in supabase/migrations, found ${#files[@]}."
+            exit 1
+          fi
+
+          mapfile -t expected <<< "${EXPECTED_VERSIONS}"
+          if [ "${#expected[@]}" -ne 12 ]; then
+            echo "::error::Expected version list must contain exactly 12 versions, found ${#expected[@]}."
+            exit 1
+          fi
+
+          for version in "${expected[@]}"; do
+            matches=(supabase/migrations/"${version}"_*.sql)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one migration file for ${version}, found ${#matches[@]}."
+              exit 1
+            fi
+            echo "OK ${version}: $(basename "${matches[0]}")"
+          done
+
+          actual="$(printf '%s\n' "${files[@]}" | xargs -n1 basename | cut -d_ -f1 | sort)"
+          expected_sorted="$(printf '%s\n' "${expected[@]}" | sort)"
+          if [ "${actual}" != "${expected_sorted}" ]; then
+            echo "::error::Migration versions in supabase/migrations do not match the 12 expected versions."
+            diff -u <(printf '%s\n' "${expected_sorted}") <(printf '%s\n' "${actual}") || true
+            exit 1
+          fi
+
+          echo "Verified exactly 12 expected migration versions."
+
+      - name: Inspect migration status before repair (read-only)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration list \
+            --remote="${PROJECT_REF}" \
+            --output-format json > migration-status-before.json
+
+          EXPECTED_VERSIONS="${EXPECTED_VERSIONS}" node - <<'NODE'
+          const fs = require('node:fs');
+          const expected = process.env.EXPECTED_VERSIONS.trim().split(/\s+/);
+          const data = JSON.parse(fs.readFileSync('migration-status-before.json', 'utf8'));
+          if (!data || !Array.isArray(data.migrations) || data.message !== 'Migrations listed') {
+            console.error('Unexpected JSON output from supabase migration list.');
+            process.exit(1);
+          }
+          const rows = data.migrations;
+          if (!rows.every((r) => r && typeof r.local === 'string' && typeof r.remote === 'string')) {
+            console.error('Unexpected row shape from supabase migration list.');
+            process.exit(1);
+          }
+          console.log('Local        | Remote       | Time (UTC)');
+          console.log('-------------|--------------|---------------------');
+          for (const row of rows) {
+            console.log(`${(row.local || '-').padEnd(12)} | ${(row.remote || '-').padEnd(12)} | ${row.time || '-'}`);
+          }
+          const missingLocal = expected.filter((v) => !rows.some((r) => r.local === v));
+          if (missingLocal.length > 0) {
+            console.error(`Missing local migration versions: ${missingLocal.join(', ')}`);
+            process.exit(1);
+          }
+          const pending = expected.filter((v) => !rows.some((r) => r.remote === v));
+          console.log(`Expected versions not yet recorded remotely before repair: ${pending.length}`);
+          console.log('Read-only pre-repair inspection complete.');
+          NODE
+
+      - name: Mark only the 12 expected versions as applied
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_YES: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t versions <<< "${EXPECTED_VERSIONS}"
+          if [ "${#versions[@]}" -ne 12 ]; then
+            echo "::error::Refusing to repair: expected 12 explicit versions, found ${#versions[@]}."
+            exit 1
+          fi
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration repair \
+            --status applied \
+            --yes \
+            --remote="${PROJECT_REF}" \
+            "${versions[@]}"
+
+      - name: Inspect migration status after repair and fail on unrecorded versions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration list \
+            --remote="${PROJECT_REF}" \
+            --output-format json > migration-status-after.json
+
+          EXPECTED_VERSIONS="${EXPECTED_VERSIONS}" node - <<'NODE'
+          const fs = require('node:fs');
+          const expected = process.env.EXPECTED_VERSIONS.trim().split(/\s+/);
+          const data = JSON.parse(fs.readFileSync('migration-status-after.json', 'utf8'));
+          if (!data || !Array.isArray(data.migrations) || data.message !== 'Migrations listed') {
+            console.error('Unexpected JSON output from supabase migration list.');
+            process.exit(1);
+          }
+          const rows = data.migrations;
+          if (!rows.every((r) => r && typeof r.local === 'string' && typeof r.remote === 'string')) {
+            console.error('Unexpected row shape from supabase migration list.');
+            process.exit(1);
+          }
+          console.log('Local        | Remote       | Time (UTC)');
+          console.log('-------------|--------------|---------------------');
+          for (const row of rows) {
+            console.log(`${(row.local || '-').padEnd(12)} | ${(row.remote || '-').padEnd(12)} | ${row.time || '-'}`);
+          }
+          const unrecorded = expected.filter((v) => !rows.some((r) => r.local === v && r.remote === v));
+          if (unrecorded.length > 0) {
+            console.error(`Migration versions still not recorded remotely: ${unrecorded.join(', ')}`);
+            process.exit(1);
+          }
+          const unexpectedRemote = rows.filter((r) => r.remote && !expected.includes(r.remote));
+          if (unexpectedRemote.length > 0) {
+            console.error(`Unexpected remote migration versions: ${unexpectedRemote.map((r) => r.remote).join(', ')}`);
+            process.exit(1);
+          }
+          console.log('All 12 expected migration versions are recorded as applied remotely.');
+          NODE

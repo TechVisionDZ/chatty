@@ -74,11 +74,18 @@ jobs:
             exit 1
           fi
 
-          mapfile -t expected <<< "${EXPECTED_VERSIONS}"
+          mapfile -t expected < <(printf '%s\n' "${EXPECTED_VERSIONS}" | sed '/^[[:space:]]*$/d')
           if [ "${#expected[@]}" -ne 12 ]; then
             echo "::error::Expected version list must contain exactly 12 versions, found ${#expected[@]}."
             exit 1
           fi
+
+          for version in "${expected[@]}"; do
+            if [[ ! "${version}" =~ ^[0-9]{14}$ ]]; then
+              echo "::error::Invalid expected migration version '${version}': expected 14 digits."
+              exit 1
+            fi
+          done
 
           for version in "${expected[@]}"; do
             matches=(supabase/migrations/"${version}"_*.sql)
@@ -144,11 +151,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t versions <<< "${EXPECTED_VERSIONS}"
+          mapfile -t versions < <(printf '%s\n' "${EXPECTED_VERSIONS}" | sed '/^[[:space:]]*$/d')
           if [ "${#versions[@]}" -ne 12 ]; then
             echo "::error::Refusing to repair: expected 12 explicit versions, found ${#versions[@]}."
             exit 1
           fi
+          for version in "${versions[@]}"; do
+            if [[ ! "${version}" =~ ^[0-9]{14}$ ]]; then
+              echo "::error::Refusing to repair: invalid migration version '${version}': expected 14 digits."
+              exit 1
+            fi
+          done
           npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration repair \
             --status applied \
             --yes \

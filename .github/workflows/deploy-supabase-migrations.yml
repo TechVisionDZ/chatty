@@ -1,0 +1,245 @@
+name: Deploy Supabase Migrations
+
+# Manual production migration deployment for project eipzeawewoyxtkrxexps.
+#
+# Mechanism:
+#   1. Read remote migration history with Supabase CLI `migration list`.
+#   2. Deploy only explicitly selected pending migrations from supabase/migrations.
+#   3. Execute each migration SQL through `supabase db query --remote` (Management API).
+#   4. Verify the resulting database objects with read-only queries.
+#   5. Record history with `supabase migration repair --status applied` for one version.
+#   6. Re-read migration history and verify the exact expected result.
+#
+# This workflow never runs `supabase db push`, never runs migrations 01-12 again,
+# never uses a database password, and never prints the access token.
+# The separate Sync Supabase Migration History workflow stays dedicated to history sync.
+# Production deployment is allowed only from refs/heads/main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      migration_range:
+        description: 'Pending migrations to deploy (13 is optional; 14 and 15 deploy together; 15 alone only after 14 is applied)'
+        required: true
+        default: '14-15'
+        type: choice
+        options:
+          - '14-15'
+          - '13-15'
+          - '13'
+          - '15'
+      confirmation:
+        description: 'Type DEPLOY eipzeawewoyxtkrxexps to confirm this production deployment'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-production-migration-deployment
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: eipzeawewoyxtkrxexps
+  SUPABASE_CLI_VERSION: 3.8.0
+
+jobs:
+  deploy-supabase-migrations:
+    name: Deploy pending migrations to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Verify production branch is main
+        env:
+          TARGET_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${TARGET_REF}" != "refs/heads/main" ]; then
+            echo "::error::Production deployment is allowed only from refs/heads/main. Got: ${TARGET_REF}"
+            exit 1
+          fi
+          echo "Production branch check passed: ${TARGET_REF}"
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Verify confirmation and repository secret
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${PROJECT_REF}" != "eipzeawewoyxtkrxexps" ]; then
+            echo "::error::PROJECT_REF must be eipzeawewoyxtkrxexps."
+            exit 1
+          fi
+          if [ "${CONFIRMATION:-}" != "DEPLOY ${PROJECT_REF}" ]; then
+            echo "::error::Confirmation text does not match. Type: DEPLOY ${PROJECT_REF}"
+            exit 1
+          fi
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::error::Repository secret SUPABASE_ACCESS_TOKEN is missing or empty."
+            exit 1
+          fi
+          echo "Confirmation and SUPABASE_ACCESS_TOKEN presence check passed."
+
+      - name: Verify pinned Supabase CLI version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli_version="$(npx --yes "supabase@${SUPABASE_CLI_VERSION}" --version | tr -d '\r' | tail -n 1)"
+          echo "Supabase CLI version: ${cli_version}"
+          if [ "${cli_version}" != "${SUPABASE_CLI_VERSION}" ]; then
+            echo "::error::Supabase CLI version mismatch. Expected ${SUPABASE_CLI_VERSION}, got ${cli_version}."
+            exit 1
+          fi
+
+      - name: Inspect remote migration history before deployment (read-only)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration list \
+            --remote="${PROJECT_REF}" \
+            --output-format json > migration-status-before.json
+
+      - name: Validate local files, remote history, and deployment plan
+        env:
+          MIGRATION_RANGE: ${{ inputs.migration_range }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .github/scripts/supabase-migrations/deployment-plan.mjs \
+            plan migration-status-before.json deployment-plan.json "${MIGRATION_RANGE}"
+
+      - name: Execute and record selected migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_YES: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work_dir="${RUNNER_TEMP}/chatty-migration-deploy-${GITHUB_RUN_ID:-local}"
+          mkdir -p "${work_dir}"
+          cleanup() {
+            rm -rf "${work_dir}"
+          }
+          trap cleanup EXIT
+
+          node .github/scripts/supabase-migrations/deployment-plan.mjs \
+            list deployment-plan.json > "${work_dir}/selected.tsv"
+          if [ ! -s "${work_dir}/selected.tsv" ]; then
+            echo "::error::Deployment plan selected no migrations."
+            exit 1
+          fi
+
+          while IFS=$'\t' read -r version file; do
+            if [ -z "${version:-}" ]; then
+              continue
+            fi
+            if [[ ! "${version}" =~ ^[0-9]{14}$ ]] || [[ ! "${file}" =~ ^supabase/migrations/[0-9]{14}_[A-Za-z0-9_]+\.sql$ ]]; then
+              echo "::error::Invalid deployment plan entry: version='${version}' file='${file}'."
+              exit 1
+            fi
+            if [ ! -f "${file}" ]; then
+              echo "::error::Selected migration file is missing: ${file}"
+              exit 1
+            fi
+            verify_suffix="${version: -2}"
+            if [[ ! "${verify_suffix}" =~ ^(13|14|15)$ ]]; then
+              echo "::error::Refusing to execute unexpected migration version: ${version}"
+              exit 1
+            fi
+            verify_sql=".github/scripts/supabase-migrations/verify_${verify_suffix}.sql"
+            if [ ! -f "${verify_sql}" ]; then
+              echo "::error::Missing verification SQL for migration ${version}: ${verify_sql}"
+              exit 1
+            fi
+
+            wrapped_sql="${work_dir}/${version}.sql"
+            {
+              printf 'BEGIN;\n'
+              cat "${file}"
+              printf '\nCOMMIT;\n'
+            } > "${wrapped_sql}"
+
+            echo "Executing SQL for migration ${version}: ${file}"
+            if ! npx --yes "supabase@${SUPABASE_CLI_VERSION}" db query \
+              --file "${wrapped_sql}" \
+              --remote="${PROJECT_REF}" \
+              --yes; then
+              echo "::error::SQL execution failed for migration ${version}. History was not recorded and later migrations will not run."
+              exit 1
+            fi
+
+            echo "Verifying database state for migration ${version}."
+            if ! verify_output="$(npx --yes "supabase@${SUPABASE_CLI_VERSION}" db query \
+              --file "${verify_sql}" \
+              --remote="${PROJECT_REF}" \
+              --read-only)"; then
+              echo "::error::Verification query failed after SQL execution for migration ${version}. History was not recorded and later migrations will not run."
+              exit 1
+            fi
+            printf '%s\n' "${verify_output}"
+            verify_marker="CHATTY_DEPLOY_VERIFY_${verify_suffix}_OK"
+            if ! grep -Fq "${verify_marker}" <<< "${verify_output}"; then
+              echo "::error::Database state verification did not pass for migration ${version}. History was not recorded and later migrations will not run."
+              exit 1
+            fi
+
+            echo "Recording migration history for ${version}."
+            if ! npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration repair \
+              --status applied \
+              --yes \
+              --remote="${PROJECT_REF}" \
+              "${version}"; then
+              echo "::error::SQL was committed and verified for migration ${version}, but history recording failed. Do not apply later migrations. Follow the recovery procedure in docs/supabase/GITHUB_ACTIONS_MIGRATION_DEPLOYMENT.md."
+              exit 1
+            fi
+
+            history_sql="${work_dir}/history-${version}.sql"
+            sed "s/__VERSION__/${version}/g" \
+              .github/scripts/supabase-migrations/verify_history.sql > "${history_sql}"
+            if ! history_output="$(npx --yes "supabase@${SUPABASE_CLI_VERSION}" db query \
+              --file "${history_sql}" \
+              --remote="${PROJECT_REF}" \
+              --read-only)"; then
+              echo "::error::History verification query failed after recording migration ${version}. Later migrations will not run."
+              exit 1
+            fi
+            printf '%s\n' "${history_output}"
+            if ! grep -Fq "CHATTY_DEPLOY_HISTORY_OK_${version}" <<< "${history_output}"; then
+              echo "::error::History verification did not pass for migration ${version}. Later migrations will not run."
+              exit 1
+            fi
+
+            echo "Migration ${version} applied, verified, and recorded."
+          done < "${work_dir}/selected.tsv"
+
+      - name: Inspect remote migration history after deployment (read-only)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes "supabase@${SUPABASE_CLI_VERSION}" migration list \
+            --remote="${PROJECT_REF}" \
+            --output-format json > migration-status-after.json
+
+      - name: Post-deployment validation and summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          node .github/scripts/supabase-migrations/deployment-plan.mjs \
+            verify migration-status-after.json deployment-plan.json

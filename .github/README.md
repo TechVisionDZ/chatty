@@ -2,11 +2,13 @@
 
 ## Workflows (implemented, not yet executed on GitHub)
 
-| Workflow                 | Trigger                                           | Checks                                                                                                    |
-| ------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `workflows/web.yml`      | `pull_request`, push to `main`, manual            | `npm ci`, lint, typecheck, tests, build, format check (Node 22)                                           |
-| `workflows/android.yml`  | `pull_request`, push to `main`, manual            | JDK 17, Gradle setup, SDK packages, `:app:testDebugUnitTest :app:assembleDebug`, test report artifact     |
-| `workflows/database.yml` | PR/push on `supabase/**` or workflow edit, manual | PostgreSQL 17 service, bootstrap + migrations `01`–`12`, reconciliation, RLS/RPC tests, concurrency tests |
+| Workflow                                   | Trigger                                           | Checks                                                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workflows/web.yml`                        | `pull_request`, push to `main`, manual            | `npm ci`, lint, typecheck, tests, build, format check (Node 22)                                                                                 |
+| `workflows/android.yml`                    | `pull_request`, push to `main`, manual            | JDK 17, Gradle setup, SDK packages, `:app:testDebugUnitTest :app:assembleDebug`, test report artifact                                           |
+| `workflows/database.yml`                   | PR/push on `supabase/**` or workflow edit, manual | PostgreSQL 17 service, bootstrap + migrations `01`–`12`, reconciliation, RLS/RPC tests, concurrency tests                                       |
+| `workflows/sync-migration-history.yml`     | Manual only                                       | Marks migrations `01`–`12` as applied in remote migration history; does not execute SQL                                                         |
+| `workflows/deploy-supabase-migrations.yml` | Manual only, `main` branch only                   | Executes selected pending migrations `13`–`15` through Supabase Management API, verifies objects, records history, and validates remote history |
 
 All actions are pinned to full commit SHAs:
 

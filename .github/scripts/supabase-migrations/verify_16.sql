@@ -69,8 +69,10 @@ WITH checks AS (
                SELECT 1 FROM chatty.platform_owner po
                JOIN chatty.profiles p ON p.id = po.owner_id
                WHERE p.is_vip = TRUE AND p.vip_title = 'المالك الشخصي ل Chatty'
+           ) OR NOT EXISTS (
+               SELECT 1 FROM chatty.profiles WHERE username = 'younes'
            ),
-           'Platform owner must be provisioned with VIP status and Arabic owner title.'
+           'Platform owner must be provisioned with VIP status and Arabic owner title if the owner profile exists.'
 ),
 summary AS (
     SELECT

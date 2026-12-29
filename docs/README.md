@@ -17,6 +17,7 @@ matching document in the same change.
 | `WEB_SETUP.md`             | Web config, commands, routes, and feature notes.                    |
 | `MOBILE_SETUP.md`          | Android config, build/test commands, current scope.                 |
 | `ENVIRONMENT_VARIABLES.md` | Public client variables and GitHub vars/secrets policy.             |
+| `GITHUB_CONFIGURATION.md`  | GitHub Actions workflows, triggers, action pinning, and CI rules.   |
 | `TESTING.md`               | Local and CI test suites and results.                               |
 | `ADMIN_GUIDE.md`           | Roles, moderation/admin console tabs, and rules.                    |
 | `API_DOCUMENTATION.md`     | Client feature API modules and RPC catalog.                         |

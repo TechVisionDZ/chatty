@@ -19,11 +19,15 @@ on:
   workflow_dispatch:
     inputs:
       migration_range:
-        description: 'Pending migrations to deploy (13 is optional; 14 and 15 deploy together; 15 alone only after 14 is applied)'
+        description: 'Pending migrations to deploy (13 is optional; 14-16 deploy together or sequentially)'
         required: true
-        default: '14-15'
+        default: '14-16'
         type: choice
         options:
+          - '14-16'
+          - '13-16'
+          - '15-16'
+          - '16'
           - '14-15'
           - '13-15'
           - '13'
@@ -157,7 +161,7 @@ jobs:
               exit 1
             fi
             verify_suffix="${version: -2}"
-            if [[ ! "${verify_suffix}" =~ ^(13|14|15)$ ]]; then
+            if [[ ! "${verify_suffix}" =~ ^(13|14|15|16)$ ]]; then
               echo "::error::Refusing to execute unexpected migration version: ${version}"
               exit 1
             fi

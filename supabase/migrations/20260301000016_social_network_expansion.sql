@@ -21,8 +21,6 @@ CREATE TABLE IF NOT EXISTS chatty.platform_owner (
 
 ALTER TABLE chatty.platform_owner ENABLE ROW LEVEL SECURITY;
 
-DROP FUNCTION IF EXISTS chatty.is_super_admin(UUID);
-
 CREATE OR REPLACE FUNCTION chatty.is_super_admin(check_user_id UUID)
 RETURNS BOOLEAN AS $$
 BEGIN

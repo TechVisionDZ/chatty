@@ -1,6 +1,6 @@
 # Contributing to Chatty
 
-Thank you for your interest in Chatty, developed by **TECH VISION DZ** and owned by **Younes Meliani**. 
+Thank you for your interest in Chatty, developed by **TECH VISION DZ** and owned by **Younes Meliani**.
 
 Because Chatty is a proprietary platform, **prior written authorization from the owner is strictly required** before submitting contributions, pull requests, or creating derivative works.
 

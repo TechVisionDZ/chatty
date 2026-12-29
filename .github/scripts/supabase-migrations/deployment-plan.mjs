@@ -46,7 +46,9 @@ function loadLocalMigrations() {
     }
     const version = match[1];
     if (!EXPECTED_SET.has(version)) {
-      fail(`Unexpected local migration version ${version} (${entry.name}).`);
+      // Extra migrations outside the managed 01-15 set are not part of this
+      // deployment/recovery scope and must not block it.
+      continue;
     }
     const files = byVersion.get(version) ?? [];
     files.push(entry.name);

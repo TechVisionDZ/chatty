@@ -24,6 +24,7 @@ on:
         default: '14-16'
         type: choice
         options:
+          - '17'
           - '14-16'
           - '13-16'
           - '15-16'
@@ -161,7 +162,7 @@ jobs:
               exit 1
             fi
             verify_suffix="${version: -2}"
-            if [[ ! "${verify_suffix}" =~ ^(13|14|15|16)$ ]]; then
+            if [[ ! "${verify_suffix}" =~ ^(13|14|15|16|17)$ ]]; then
               echo "::error::Refusing to execute unexpected migration version: ${version}"
               exit 1
             fi

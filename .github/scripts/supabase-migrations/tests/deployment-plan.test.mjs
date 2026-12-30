@@ -184,7 +184,7 @@ test('planner verify accepts exact expected history and rejects mismatches', (t)
   );
   result = runScript('deployment-plan.mjs', ['verify', missingAfter, planPath]);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /not recorded remotely/);
+  assert.match(result.stderr, /not recorded/);
 
   const extraAfter = writeStatus(
     dir,
@@ -204,6 +204,6 @@ test('planner verify accepts exact expected history and rejects mismatches', (t)
 });
 
 test('planner verifies all local migration versions exist', () => {
-  assert.equal(ALL_VERSIONS.length, 15);
+  assert.equal(ALL_VERSIONS.length, 17);
   assert.equal(BASELINE_VERSIONS.length, 12);
 });

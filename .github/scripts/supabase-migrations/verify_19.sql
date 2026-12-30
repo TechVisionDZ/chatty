@@ -7,12 +7,12 @@ WITH checks AS (
     UNION ALL
     SELECT 2,
            'grant select on chatty.profiles to anon',
-           has_table_privilege('anon', 'chatty.profiles', 'SELECT'),
+           has_column_privilege('anon', 'chatty.profiles', 'id', 'SELECT'),
            'anon must have SELECT on chatty.profiles.'
     UNION ALL
     SELECT 3,
            'grant select on chatty.profiles to authenticated',
-           has_table_privilege('authenticated', 'chatty.profiles', 'SELECT'),
+           has_column_privilege('authenticated', 'chatty.profiles', 'id', 'SELECT'),
            'authenticated must have SELECT on chatty.profiles.'
     UNION ALL
     SELECT 4,

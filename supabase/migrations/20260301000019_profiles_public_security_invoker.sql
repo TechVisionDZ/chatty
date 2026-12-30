@@ -18,4 +18,3 @@ GRANT EXECUTE ON FUNCTION chatty.is_moderator(UUID) TO anon, authenticated;
 
 -- The view itself remains readable by clients.
 GRANT SELECT ON chatty.profiles_public TO anon, authenticated, service_role;
-EOF

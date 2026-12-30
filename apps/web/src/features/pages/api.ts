@@ -55,13 +55,20 @@ export interface CreatePageInput {
 }
 
 export async function fetchPages(): Promise<PageRecord[]> {
-  const { data, error } = await supabase.from('pages').select('*').order('created_at', { ascending: false });
+  const { data, error } = await supabase
+    .from('pages')
+    .select('*')
+    .order('created_at', { ascending: false });
   throwIfError(error);
   return (data ?? []) as unknown as PageRecord[];
 }
 
 export async function fetchMyPages(userId: string): Promise<PageRecord[]> {
-  const { data, error } = await supabase.from('pages').select('*').eq('owner_id', userId).order('created_at', { ascending: false });
+  const { data, error } = await supabase
+    .from('pages')
+    .select('*')
+    .eq('owner_id', userId)
+    .order('created_at', { ascending: false });
   throwIfError(error);
   return (data ?? []) as unknown as PageRecord[];
 }
@@ -98,7 +105,14 @@ export async function updatePage(
   patch: Partial<
     Pick<
       PageRecord,
-      'name' | 'description' | 'category' | 'contact_info' | 'website' | 'is_private' | 'avatar_url' | 'cover_url'
+      | 'name'
+      | 'description'
+      | 'category'
+      | 'contact_info'
+      | 'website'
+      | 'is_private'
+      | 'avatar_url'
+      | 'cover_url'
     >
   >,
 ): Promise<PageRecord> {
@@ -122,7 +136,7 @@ export async function deletePage(pageId: string): Promise<void> {
 export async function fetchPageMembers(pageId: string): Promise<PageMember[]> {
   const { data, error } = await supabase.rpc('get_page_members', { p_page_id: pageId });
   throwIfError(error);
-  return ((data ?? []) as unknown as PageMember[]) ;
+  return (data ?? []) as unknown as PageMember[];
 }
 
 export async function followPage(pageId: string): Promise<void> {

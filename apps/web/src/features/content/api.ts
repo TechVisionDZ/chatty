@@ -390,7 +390,10 @@ export async function fetchBookmarkedPosts(viewerId: string): Promise<Post[]> {
   if (ids.length === 0) {
     return [];
   }
-  const { data: posts, error: postsError } = await supabase.rpc('get_posts', { p_post_ids: ids, p_limit: 100 });
+  const { data: posts, error: postsError } = await supabase.rpc('get_posts', {
+    p_post_ids: ids,
+    p_limit: 100,
+  });
   throwIfError(postsError);
   const rows = (posts ?? []) as unknown as PostRow[];
   const hydrated = await hydratePosts(rows, viewerId);
@@ -479,7 +482,10 @@ export async function createPost(input: CreatePostInput): Promise<string> {
 }
 
 export async function updatePostContent(postId: string, content: string): Promise<void> {
-  const { error } = await supabase.rpc('update_post_content', { p_post_id: postId, p_content: content });
+  const { error } = await supabase.rpc('update_post_content', {
+    p_post_id: postId,
+    p_content: content,
+  });
   throwIfError(error);
 }
 
@@ -494,7 +500,10 @@ export async function setPostHidden(postId: string, hidden: boolean): Promise<vo
 }
 
 export async function setPostArchived(postId: string, archived: boolean): Promise<void> {
-  const { error } = await supabase.rpc('set_post_archived', { p_post_id: postId, p_archived: archived });
+  const { error } = await supabase.rpc('set_post_archived', {
+    p_post_id: postId,
+    p_archived: archived,
+  });
   throwIfError(error);
 }
 
@@ -579,12 +588,14 @@ export async function revealAnonymousAuthor(postId: string): Promise<{
   const { data, error } = await supabase.rpc('reveal_anonymous_author', { p_post_id: postId });
   throwIfError(error);
   const row = Array.isArray(data) ? data[0] : data;
-  return (row as {
-    author_id: string;
-    username: string;
-    display_name: string;
-    avatar_url: string | null;
-  } | null) ?? null;
+  return (
+    (row as {
+      author_id: string;
+      username: string;
+      display_name: string;
+      avatar_url: string | null;
+    } | null) ?? null
+  );
 }
 
 export async function votePoll(optionId: string): Promise<void> {

@@ -198,9 +198,7 @@ function commandPlan(statusPath, planPath, range) {
   }
 
   if (selectedVersions.includes(V15) && !remoteSet.has(V14) && !selectedVersions.includes(V14)) {
-    fail(
-      `Migration 14 (${V14}) must be applied before migration 15 (${V15}).`,
-    );
+    fail(`Migration 14 (${V14}) must be applied before migration 15 (${V15}).`);
   }
 
   if (selectedVersions.includes(V16) && !remoteSet.has(V15) && !selectedVersions.includes(V15)) {
@@ -210,9 +208,7 @@ function commandPlan(statusPath, planPath, range) {
   }
 
   if (selectedVersions.includes(V17) && !remoteSet.has(V16) && !selectedVersions.includes(V16)) {
-    fail(
-      `Migration 17 (${V17}) requires migration 16 (${V16}) to be applied first.`,
-    );
+    fail(`Migration 17 (${V17}) requires migration 16 (${V16}) to be applied first.`);
   }
 
   const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));

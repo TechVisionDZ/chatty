@@ -201,9 +201,7 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  void act(() => followPage(page.id), 'You follow this page.')
-                }
+                onClick={() => void act(() => followPage(page.id), 'You follow this page.')}
                 className={btnPrimary}
               >
                 Follow page
@@ -213,9 +211,7 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
-                  void act(() => unfollowPage(page.id), 'You unfollowed this page.')
-                }
+                onClick={() => void act(() => unfollowPage(page.id), 'You unfollowed this page.')}
                 className={btnSecondary}
               >
                 Unfollow

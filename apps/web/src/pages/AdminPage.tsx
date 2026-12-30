@@ -27,7 +27,12 @@ import {
   type ModerationReport,
   type ReportResolution,
 } from '@/features/moderation/api';
-import { fetchMyRoles, listVerificationRequests, reviewVerificationRequest, type VerificationRequestRow } from '@/features/profile/api';
+import {
+  fetchMyRoles,
+  listVerificationRequests,
+  reviewVerificationRequest,
+  type VerificationRequestRow,
+} from '@/features/profile/api';
 import { errorMessage, formatRelativeTime } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
@@ -36,7 +41,8 @@ interface AdminPageProps {
   readonly currentUserId: string;
 }
 
-type AdminTab = 'overview' | 'reports' | 'users' | 'actions' | 'audit' | 'settings' | 'verification';
+type AdminTab =
+  'overview' | 'reports' | 'users' | 'actions' | 'audit' | 'settings' | 'verification';
 
 const SETTING_KEYS = [
   { key: 'platform.name', label: 'Platform name', type: 'string' },
@@ -64,7 +70,9 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
   const [userQuery, setUserQuery] = useState('');
   const [actions, setActions] = useState<readonly ModerationActionRow[]>([]);
   const [audit, setAudit] = useState<readonly AuditLogRow[]>([]);
-  const [verificationRequests, setVerificationRequests] = useState<readonly VerificationRequestRow[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<
+    readonly VerificationRequestRow[]
+  >([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<ModerationReport | null>(null);
   const [resolution, setResolution] = useState<ReportResolution>('content_removed');
@@ -234,7 +242,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
       await reviewVerificationRequest(
         request.id,
         approve,
-        approve ? undefined : window.prompt('Reason for rejection') ?? 'Not approved',
+        approve ? undefined : (window.prompt('Reason for rejection') ?? 'Not approved'),
       );
     });
   };
@@ -663,7 +671,9 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                 </span>{' '}
                 by @{request.username} · {formatRelativeTime(request.created_at)}
               </div>
-              <p className="whitespace-pre-wrap text-xs text-slate-500">{request.proof_documents}</p>
+              <p className="text-xs whitespace-pre-wrap text-slate-500">
+                {request.proof_documents}
+              </p>
               <div className="flex gap-2">
                 <button
                   type="button"

@@ -476,7 +476,6 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
     };
   }, [currentUserId, isOwn]);
 
-
   useEffect(() => {
     if (isOwn || !profile) {
       return;
@@ -760,7 +759,9 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
               displayName={profile.display_name}
               onSubmitted={() => {
                 setVerificationNotice('Verification application submitted.');
-                void fetchMyVerificationRequests(currentUserId).then(setVerificationRequests).catch(() => undefined);
+                void fetchMyVerificationRequests(currentUserId)
+                  .then(setVerificationRequests)
+                  .catch(() => undefined);
               }}
             />
           )}

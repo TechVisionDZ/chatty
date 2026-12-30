@@ -143,9 +143,7 @@ export async function submitVerificationRequest(
 ): Promise<string> {
   const application = typeof input === 'string' ? { proofDocuments: input } : input;
   const evidence = Array.isArray(application.evidence)
-    ? application.evidence.map((item) =>
-        typeof item === 'string' ? { url: item } : item,
-      )
+    ? application.evidence.map((item) => (typeof item === 'string' ? { url: item } : item))
     : [];
   const { data, error } = await supabase.rpc('submit_verification_request', {
     p_target_type: target.type ?? 'profile',

@@ -38,7 +38,11 @@ export function VipBadge({ title = VIP_TITLE }: { readonly title?: string | null
   );
 }
 
-export function OwnerBadge({ title = 'Chatty Platform Owner' }: { readonly title?: string | null | undefined }) {
+export function OwnerBadge({
+  title = 'Chatty Platform Owner',
+}: {
+  readonly title?: string | null | undefined;
+}) {
   return (
     <span
       dir="auto"

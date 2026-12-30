@@ -672,83 +672,85 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
               <option value="">All</option>
             </select>
           </label>
-        <ul className="space-y-1.5 text-sm">
-          {verificationRequests.length === 0 && (
-            <p className="text-sm text-slate-500">No pending verification requests.</p>
-          )}
-          {verificationRequests.map((request) => (
-            <li
-              key={request.id}
-              className="space-y-2 rounded-lg border border-slate-200/70 bg-white/70 p-3 dark:border-slate-800/70 dark:bg-slate-900/50"
-            >
-              <div>
-                <span className="font-medium">{request.target_name ?? request.display_name}</span>{' '}
-                <span className="rounded-full border border-slate-300 px-2 py-0.5 text-[10px] uppercase dark:border-slate-700">
-                  {request.target_type}
-                </span>{' '}
-                by @{request.username} · {formatRelativeTime(request.created_at)}
-              </div>
-              <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
-                {request.category && <p>Category: {request.category}</p>}
-                {request.official_name && <p>Official name: {request.official_name}</p>}
-                {request.account_username && <p>Username: @{request.account_username}</p>}
-                {request.identification_info && (
-                  <p className="whitespace-pre-wrap">Identification: {request.identification_info}</p>
-                )}
-                {request.reason && <p className="whitespace-pre-wrap">Reason: {request.reason}</p>}
-                {Array.isArray(request.evidence) && request.evidence.length > 0 && (
-                  <ul className="list-disc pl-4">
-                    {request.evidence.map((item, index) => {
-                      const url =
-                        typeof item === 'string'
-                          ? item
-                          : (item as { url?: string })?.url ?? '';
-                      return url ? (
-                        <li key={`${request.id}-evidence-${index}`}>
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-electric-blue-600 underline"
-                          >
-                            {url}
-                          </a>
-                        </li>
-                      ) : null;
-                    })}
-                  </ul>
-                )}
-                {request.proof_documents && (
-                  <p className="whitespace-pre-wrap">Proof: {request.proof_documents}</p>
-                )}
-                {request.reviewed_at && (
-                  <p>
-                    Reviewed {new Date(request.reviewed_at).toLocaleString()}
-                    {request.reviewer_id ? ` by ${request.reviewer_id}` : ''}
-                  </p>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void reviewVerification(request, true)}
-                  className={btnPrimary}
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void reviewVerification(request, false)}
-                  className={btnDanger}
-                >
-                  Reject
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+          <ul className="space-y-1.5 text-sm">
+            {verificationRequests.length === 0 && (
+              <p className="text-sm text-slate-500">No pending verification requests.</p>
+            )}
+            {verificationRequests.map((request) => (
+              <li
+                key={request.id}
+                className="space-y-2 rounded-lg border border-slate-200/70 bg-white/70 p-3 dark:border-slate-800/70 dark:bg-slate-900/50"
+              >
+                <div>
+                  <span className="font-medium">{request.target_name ?? request.display_name}</span>{' '}
+                  <span className="rounded-full border border-slate-300 px-2 py-0.5 text-[10px] uppercase dark:border-slate-700">
+                    {request.target_type}
+                  </span>{' '}
+                  by @{request.username} · {formatRelativeTime(request.created_at)}
+                </div>
+                <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                  {request.category && <p>Category: {request.category}</p>}
+                  {request.official_name && <p>Official name: {request.official_name}</p>}
+                  {request.account_username && <p>Username: @{request.account_username}</p>}
+                  {request.identification_info && (
+                    <p className="whitespace-pre-wrap">
+                      Identification: {request.identification_info}
+                    </p>
+                  )}
+                  {request.reason && (
+                    <p className="whitespace-pre-wrap">Reason: {request.reason}</p>
+                  )}
+                  {Array.isArray(request.evidence) && request.evidence.length > 0 && (
+                    <ul className="list-disc pl-4">
+                      {request.evidence.map((item, index) => {
+                        const url =
+                          typeof item === 'string' ? item : ((item as { url?: string })?.url ?? '');
+                        return url ? (
+                          <li key={`${request.id}-evidence-${index}`}>
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-electric-blue-600 underline"
+                            >
+                              {url}
+                            </a>
+                          </li>
+                        ) : null;
+                      })}
+                    </ul>
+                  )}
+                  {request.proof_documents && (
+                    <p className="whitespace-pre-wrap">Proof: {request.proof_documents}</p>
+                  )}
+                  {request.reviewed_at && (
+                    <p>
+                      Reviewed {new Date(request.reviewed_at).toLocaleString()}
+                      {request.reviewer_id ? ` by ${request.reviewer_id}` : ''}
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewVerification(request, true)}
+                    className={btnPrimary}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reviewVerification(request, false)}
+                    className={btnDanger}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

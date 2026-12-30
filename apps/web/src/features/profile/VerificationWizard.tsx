@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import { alertClass, btnPrimary, btnSecondary, inputClass, labelClass } from '@/components/ui/styles';
 import {
-  fetchMyPages,
-  type PageRecord,
-} from '@/features/pages/api';
+  alertClass,
+  btnPrimary,
+  btnSecondary,
+  inputClass,
+  labelClass,
+} from '@/components/ui/styles';
+import { fetchMyPages, type PageRecord } from '@/features/pages/api';
 import {
   fetchMyVerificationRequests,
   submitVerificationRequest,
@@ -131,15 +134,19 @@ export function VerificationWizard({
     setBusy(true);
     setError(null);
     try {
-      await submitVerificationRequest(currentUserId, {
-        proofDocuments: evidenceUrls.join('\\n'),
-        category,
-        officialName: officialName.trim(),
-        accountUsername: accountUsername.trim(),
-        identificationInfo: identificationInfo.trim() || null,
-        evidence: evidenceUrls.map((url) => ({ url })),
-        reason: reason.trim(),
-      }, { type: targetType, id: targetId });
+      await submitVerificationRequest(
+        currentUserId,
+        {
+          proofDocuments: evidenceUrls.join('\\n'),
+          category,
+          officialName: officialName.trim(),
+          accountUsername: accountUsername.trim(),
+          identificationInfo: identificationInfo.trim() || null,
+          evidence: evidenceUrls.map((url) => ({ url })),
+          reason: reason.trim(),
+        },
+        { type: targetType, id: targetId },
+      );
       setNotice('Verification application submitted.');
       setStep(6);
       await loadRequests();
@@ -170,9 +177,16 @@ export function VerificationWizard({
         ))}
       </div>
 
-      {error && <div role="alert" className={alertClass}>{error}</div>}
+      {error && (
+        <div role="alert" className={alertClass}>
+          {error}
+        </div>
+      )}
       {notice && (
-        <div role="status" className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
           {notice}
         </div>
       )}
@@ -225,7 +239,11 @@ export function VerificationWizard({
         {step === 1 && (
           <label className="block">
             <span className={labelClass}>Account category</span>
-            <select value={category} onChange={(event) => setCategory(event.target.value)} className={inputClass}>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className={inputClass}
+            >
               <option value="">Select a category…</option>
               {CATEGORIES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -298,13 +316,27 @@ export function VerificationWizard({
 
         {step === 5 && (
           <div className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
-            <p><strong>Type:</strong> {targetType === 'page' ? 'Page' : 'Personal Account'}</p>
-            <p><strong>Category:</strong> {category}</p>
-            <p><strong>Name:</strong> {officialName}</p>
-            <p><strong>Username:</strong> @{accountUsername}</p>
-            <p><strong>Identification:</strong> {identificationInfo || '—'}</p>
-            <p><strong>Evidence:</strong> {evidenceUrls.length ? evidenceUrls.join(', ') : '—'}</p>
-            <p><strong>Reason:</strong> {reason}</p>
+            <p>
+              <strong>Type:</strong> {targetType === 'page' ? 'Page' : 'Personal Account'}
+            </p>
+            <p>
+              <strong>Category:</strong> {category}
+            </p>
+            <p>
+              <strong>Name:</strong> {officialName}
+            </p>
+            <p>
+              <strong>Username:</strong> @{accountUsername}
+            </p>
+            <p>
+              <strong>Identification:</strong> {identificationInfo || '—'}
+            </p>
+            <p>
+              <strong>Evidence:</strong> {evidenceUrls.length ? evidenceUrls.join(', ') : '—'}
+            </p>
+            <p>
+              <strong>Reason:</strong> {reason}
+            </p>
           </div>
         )}
 
@@ -312,7 +344,9 @@ export function VerificationWizard({
           <div className="space-y-2 text-sm">
             {latest ? (
               <>
-                <p>Status: <strong>{latest.status}</strong></p>
+                <p>
+                  Status: <strong>{latest.status}</strong>
+                </p>
                 {latest.rejection_reason && <p>Rejection reason: {latest.rejection_reason}</p>}
                 <p>Submitted {new Date(latest.created_at).toLocaleString()}</p>
               </>
@@ -337,7 +371,11 @@ export function VerificationWizard({
 
         <div className="flex flex-wrap gap-2">
           {step > 0 && step < 6 && (
-            <button type="button" onClick={() => setStep((value) => value - 1)} className={btnSecondary}>
+            <button
+              type="button"
+              onClick={() => setStep((value) => value - 1)}
+              className={btnSecondary}
+            >
               Back
             </button>
           )}
@@ -359,7 +397,12 @@ export function VerificationWizard({
             </button>
           )}
           {step === 5 && (
-            <button type="submit" disabled={busy} className={btnPrimary} aria-label="Request verification">
+            <button
+              type="submit"
+              disabled={busy}
+              className={btnPrimary}
+              aria-label="Request verification"
+            >
               {busy ? 'Submitting…' : 'Request verification'}
             </button>
           )}
@@ -372,9 +415,7 @@ export function VerificationWizard({
       </form>
 
       <div className="text-xs text-slate-500">
-        {requests.length > 0 && step !== 6 && (
-          <p>Latest application: {requests[0]?.status}</p>
-        )}
+        {requests.length > 0 && step !== 6 && <p>Latest application: {requests[0]?.status}</p>}
       </div>
     </div>
   );

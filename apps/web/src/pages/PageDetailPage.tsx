@@ -345,7 +345,8 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
           ) : (
             <form onSubmit={(event) => void requestPageVerification(event)} className="space-y-2">
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Request a blue verification mark for this Page. Add links that prove the Page's identity.
+                Request a blue verification mark for this Page. Add links that prove the Page's
+                identity.
               </p>
               <textarea
                 value={pageProofText}

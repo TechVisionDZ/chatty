@@ -15,6 +15,7 @@ import chatty.techvisiondz.com.core.model.MessageReaction
 import chatty.techvisiondz.com.core.model.ModerationReport
 import chatty.techvisiondz.com.core.model.NotificationItem
 import chatty.techvisiondz.com.core.model.PollOption
+import chatty.techvisiondz.com.core.model.PageSummary
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.PostMedia
 import chatty.techvisiondz.com.core.model.ProfileDetail
@@ -1519,5 +1520,59 @@ class ChattyRepository {
         rpc("review_verification_request", params)
         return true
     }
+
+
+    // ---------------------------------------------------------------------
+    // Pages
+    // ---------------------------------------------------------------------
+
+    suspend fun fetchPages(query: String? = null): List<PageSummary> =
+        select("pages") {
+            if (!query.isNullOrBlank()) filter { ilike("name", "%$query%") }
+            order("name", io.github.jan.supabase.postgrest.query.Order.ASCENDING)
+            limit(50)
+        }.map { it.toPageSummary() }
+
+    suspend fun fetchPageById(pageId: String): PageSummary? =
+        select("pages") { filter { eq("id", pageId) }; limit(1) }.firstOrNull()?.toPageSummary()
+
+    suspend fun fetchMyPages(userId: String): List<JsonObject> =
+        select("pages") { filter { eq("owner_id", userId) } }
+
+    suspend fun createPage(name: String, username: String, description: String?, category: String?): String? {
+        val params = buildJsonObject {
+            put("p_name", name)
+            put("p_username", username)
+            if (description != null) put("p_description", description)
+            if (category != null) put("p_category", category)
+            put("p_contact_info", null)
+            put("p_website", null)
+            put("p_is_private", false)
+        }
+        return rpcScalar("create_page", params)
+    }
+
+    suspend fun followPage(pageId: String) {
+        postgrest.from("chatty", "page_members").insert(buildJsonObject {
+            put("page_id", pageId)
+            put("role", "follower")
+        })
+    }
+
+    suspend fun unfollowPage(pageId: String, userId: String) {
+        postgrest.from("chatty", "page_members").delete { filter { eq("page_id", pageId); eq("user_id", userId) } }
+    }
+
+
+    private fun JsonObject.toPageSummary(): PageSummary =
+        PageSummary(
+            id = str("id"),
+            name = str("name"),
+            username = str("username"),
+            description = strOrNull("description"),
+            ownerId = str("owner_id"),
+            isOwnerPage = bool("is_owner_page"),
+            verified = bool("verified"),
+        )
 
 }

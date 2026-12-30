@@ -48,6 +48,8 @@ import chatty.techvisiondz.com.feature.messages.presentation.ChatRoute
 import chatty.techvisiondz.com.feature.messages.presentation.MessagesRoute
 import chatty.techvisiondz.com.feature.moderation.presentation.ModerationRoute
 import chatty.techvisiondz.com.feature.notifications.presentation.NotificationsRoute
+import chatty.techvisiondz.com.feature.pages.presentation.PageDetailRoute
+import chatty.techvisiondz.com.feature.pages.presentation.PagesRoute
 import chatty.techvisiondz.com.feature.post.presentation.PostDetailRoute
 import chatty.techvisiondz.com.feature.profile.presentation.UserProfileRoute
 import chatty.techvisiondz.com.feature.settings.presentation.SettingsRoute
@@ -86,6 +88,8 @@ sealed interface ChattyScreen {
     data class Compose(val quotedPostId: String? = null, val communityId: String? = null) : ChattyScreen
     data object Messages : ChattyScreen
     data object Communities : ChattyScreen
+    data object Pages : ChattyScreen
+    data class PageDetail(val pageId: String) : ChattyScreen
     data class Profile(val userId: String) : ChattyScreen
     data object Notifications : ChattyScreen
     data class PostDetail(val postId: String) : ChattyScreen
@@ -124,6 +128,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                     Triple(ChattyScreen.Compose(), "Post", Icons.Filled.AddCircle),
                     Triple(ChattyScreen.Messages, "Chats", Icons.Filled.ChatBubble),
                     Triple(ChattyScreen.Communities, "Groups", Icons.Filled.Groups),
+                    Triple(ChattyScreen.Pages, "Pages", Icons.Filled.Home),
                     Triple(ChattyScreen.Profile(userId), "Me", Icons.Filled.Person),
                 )
                 NavigationBar {
@@ -198,6 +203,16 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                 is ChattyScreen.Chat -> ChatRoute(
                     conversationId = current.conversationId,
                     viewerId = userId,
+                    onBack = { back() },
+                )
+                is ChattyScreen.PageDetail -> PageDetailRoute(
+                    pageId = current.pageId,
+                    viewerId = userId,
+                    onBack = { back() },
+                )
+                ChattyScreen.Pages -> PagesRoute(
+                    viewerId = userId,
+                    onOpenPage = { navigate(ChattyScreen.PageDetail(it)) },
                     onBack = { back() },
                 )
                 is ChattyScreen.CommunityDetail -> CommunityDetailRoute(

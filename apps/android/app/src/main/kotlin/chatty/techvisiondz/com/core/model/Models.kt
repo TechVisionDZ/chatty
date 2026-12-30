@@ -272,3 +272,13 @@ data class VerificationApplication(
     val createdAt: String? = null,
     val reviewedAt: String? = null,
 )
+
+data class PageSummary(
+    val id: String,
+    val name: String,
+    val username: String,
+    val description: String? = null,
+    val ownerId: String = "",
+    val isOwnerPage: Boolean = false,
+    val verified: Boolean = false,
+)

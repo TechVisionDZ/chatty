@@ -204,6 +204,6 @@ test('planner verify accepts exact expected history and rejects mismatches', (t)
 });
 
 test('planner verifies all local migration versions exist', () => {
-  assert.equal(ALL_VERSIONS.length, 17);
+  assert.equal(ALL_VERSIONS.length, 18);
   assert.equal(BASELINE_VERSIONS.length, 12);
 });

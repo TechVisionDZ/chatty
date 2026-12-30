@@ -84,24 +84,53 @@ export interface ProfileFormPatch {
   readonly privacy_settings?: PrivacySettings;
 }
 
+export interface VerificationEvidence {
+  readonly type?: string;
+  readonly url?: string;
+  readonly note?: string;
+}
+
+export interface VerificationApplication {
+  readonly category?: string | null;
+  readonly officialName?: string | null;
+  readonly accountUsername?: string | null;
+  readonly identificationInfo?: string | null;
+  readonly evidence?: readonly VerificationEvidence[] | string[];
+  readonly reason?: string | null;
+  readonly proofDocuments?: string | null;
+}
+
 export interface VerificationRequest {
   readonly id: string;
   readonly user_id: string;
   readonly target_type: string;
   readonly target_id: string;
   readonly proof_documents: string | null;
+  readonly category: string | null;
+  readonly official_name: string | null;
+  readonly account_username: string | null;
+  readonly identification_info: string | null;
+  readonly evidence: readonly unknown[] | null;
+  readonly reason: string | null;
   readonly status: 'pending' | 'approved' | 'rejected';
   readonly rejection_reason: string | null;
+  readonly reviewer_id: string | null;
+  readonly reviewed_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
 
-export async function fetchMyVerificationRequests(userId: string): Promise<VerificationRequest[]> {
+export async function fetchMyVerificationRequests(
+  userId: string,
+  targetType: 'profile' | 'page' = 'profile',
+  targetId?: string,
+): Promise<VerificationRequest[]> {
   const { data, error } = await supabase
     .from('verification_requests')
     .select('*')
-    .eq('target_type', 'profile')
-    .eq('target_id', userId)
+    .eq('user_id', userId)
+    .eq('target_type', targetType)
+    .eq('target_id', targetId ?? userId)
     .order('created_at', { ascending: false });
   throwIfError(error);
   return (data ?? []) as unknown as VerificationRequest[];
@@ -109,12 +138,25 @@ export async function fetchMyVerificationRequests(userId: string): Promise<Verif
 
 export async function submitVerificationRequest(
   userId: string,
-  proofDocuments: string,
+  input: string | VerificationApplication = '',
+  target: { type?: 'profile' | 'page'; id?: string } = {},
 ): Promise<string> {
+  const application = typeof input === 'string' ? { proofDocuments: input } : input;
+  const evidence = Array.isArray(application.evidence)
+    ? application.evidence.map((item) =>
+        typeof item === 'string' ? { url: item } : item,
+      )
+    : [];
   const { data, error } = await supabase.rpc('submit_verification_request', {
-    p_target_type: 'profile',
-    p_target_id: userId,
-    p_proof_documents: proofDocuments.trim(),
+    p_target_type: target.type ?? 'profile',
+    p_target_id: target.id ?? userId,
+    p_proof_documents: application.proofDocuments?.trim() ?? '',
+    p_category: application.category ?? null,
+    p_official_name: application.officialName ?? null,
+    p_account_username: application.accountUsername ?? null,
+    p_identification_info: application.identificationInfo ?? null,
+    p_evidence: evidence,
+    p_reason: application.reason ?? null,
   });
   throwIfError(error);
   if (typeof data !== 'string') {
@@ -132,9 +174,17 @@ export interface VerificationRequestRow {
   readonly target_type: string;
   readonly target_id: string;
   readonly target_name: string | null;
-  readonly proof_documents: string;
+  readonly category: string | null;
+  readonly official_name: string | null;
+  readonly account_username: string | null;
+  readonly identification_info: string | null;
+  readonly evidence: readonly unknown[] | null;
+  readonly reason: string | null;
+  readonly proof_documents: string | null;
   readonly status: string;
   readonly rejection_reason: string | null;
+  readonly reviewer_id: string | null;
+  readonly reviewed_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }

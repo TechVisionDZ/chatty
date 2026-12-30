@@ -30,7 +30,6 @@ import {
   isBlockedByMe,
   isMutedByMe,
   muteUser,
-  submitVerificationRequest,
   unblockUser,
   unmuteUser,
   updateMyProfile,
@@ -42,6 +41,7 @@ import {
   type ProfileFormPatch,
   type VerificationRequest,
 } from '@/features/profile/api';
+import { VerificationWizard } from '@/features/profile/VerificationWizard';
 import { followUser, unfollowUser } from '@/features/social/api';
 import { errorMessage, formatCount } from '@/lib/format';
 import { navigate } from '@/lib/router';
@@ -421,7 +421,6 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
   const [verificationRequests, setVerificationRequests] = useState<readonly VerificationRequest[]>(
     [],
   );
-  const [proofText, setProofText] = useState('');
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [posts, setPosts] = useState<readonly Post[]>([]);
@@ -446,7 +445,7 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
     } finally {
       setLoading(false);
     }
-  }, [currentUserId, isOwn, targetId]);
+  }, [isOwn, targetId]);
 
   useAsyncEffect(async () => {
     setTab(
@@ -477,21 +476,6 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
     };
   }, [currentUserId, isOwn]);
 
-  const requestVerification = async (event: FormEvent) => {
-    event.preventDefault();
-    const proof = proofText.trim();
-    if (!proof) {
-      return;
-    }
-    try {
-      await submitVerificationRequest(currentUserId, proof);
-      setProofText('');
-      setVerificationNotice('Verification request submitted.');
-      setVerificationRequests(await fetchMyVerificationRequests(currentUserId));
-    } catch (cause: unknown) {
-      setError(errorMessage(cause));
-    }
-  };
 
   useEffect(() => {
     if (isOwn || !profile) {
@@ -770,23 +754,15 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
               Your account is verified.
             </p>
           ) : (
-            <form onSubmit={(event) => void requestVerification(event)} className="space-y-2">
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                Request a blue verification mark. Add links or details that prove your identity.
-              </p>
-              <textarea
-                value={proofText}
-                onChange={(event) => setProofText(event.target.value)}
-                rows={2}
-                maxLength={1000}
-                placeholder="Proof links or documents"
-                aria-label="Verification proof"
-                className={inputClass}
-              />
-              <button type="submit" className={btnPrimary}>
-                Request verification
-              </button>
-            </form>
+            <VerificationWizard
+              currentUserId={currentUserId}
+              profileUsername={profile.username}
+              displayName={profile.display_name}
+              onSubmitted={() => {
+                setVerificationNotice('Verification application submitted.');
+                void fetchMyVerificationRequests(currentUserId).then(setVerificationRequests).catch(() => undefined);
+              }}
+            />
           )}
           {verificationNotice && (
             <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">

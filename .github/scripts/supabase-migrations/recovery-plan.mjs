@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 17 },
+  { length: 18 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);

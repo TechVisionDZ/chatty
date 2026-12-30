@@ -38,6 +38,20 @@ export function VipBadge({ title = VIP_TITLE }: { readonly title?: string | null
   );
 }
 
+export function OwnerBadge({ title = 'Chatty Platform Owner' }: { readonly title?: string | null | undefined }) {
+  return (
+    <span
+      dir="auto"
+      title={title ?? 'Chatty Platform Owner'}
+      aria-label={`Owner badge: ${title ?? 'Chatty Platform Owner'}`}
+      className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 px-2 py-0.5 text-[11px] font-bold text-amber-950 shadow-sm"
+    >
+      <span aria-hidden="true">🟡</span>
+      <span>{title ?? 'Chatty Platform Owner'}</span>
+    </span>
+  );
+}
+
 export function VerifiedMark() {
   return (
     <span

@@ -73,6 +73,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
   const [verificationRequests, setVerificationRequests] = useState<
     readonly VerificationRequestRow[]
   >([]);
+  const [verificationFilter, setVerificationFilter] = useState('pending');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<ModerationReport | null>(null);
   const [resolution, setResolution] = useState<ReportResolution>('content_removed');
@@ -108,7 +109,9 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
       } else if (tab === 'actions') {
         setActions(await adminListModerationActions(50));
       } else if (tab === 'verification') {
-        setVerificationRequests(await listVerificationRequests('pending', 100));
+        setVerificationRequests(
+          await listVerificationRequests(verificationFilter || 'pending', 100),
+        );
       } else if (tab === 'audit' && roles.isAdmin) {
         setAudit(await adminListAuditLogs(100));
       } else if (tab === 'settings' && roles.isAdmin) {
@@ -128,7 +131,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     }
-  }, [roles, tab, reportStatus, userQuery]);
+  }, [roles, tab, reportStatus, userQuery, verificationFilter]);
 
   useAsyncEffect(() => loadTab(), [loadTab]);
 
@@ -655,6 +658,20 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
       )}
 
       {tab === 'verification' && (
+        <div className="space-y-2">
+          <label className="text-xs">
+            <span className="mr-2">Status</span>
+            <select
+              value={verificationFilter}
+              onChange={(event) => setVerificationFilter(event.target.value)}
+              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="pending">Pending</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="">All</option>
+            </select>
+          </label>
         <ul className="space-y-1.5 text-sm">
           {verificationRequests.length === 0 && (
             <p className="text-sm text-slate-500">No pending verification requests.</p>
@@ -671,9 +688,46 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                 </span>{' '}
                 by @{request.username} · {formatRelativeTime(request.created_at)}
               </div>
-              <p className="text-xs whitespace-pre-wrap text-slate-500">
-                {request.proof_documents}
-              </p>
+              <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                {request.category && <p>Category: {request.category}</p>}
+                {request.official_name && <p>Official name: {request.official_name}</p>}
+                {request.account_username && <p>Username: @{request.account_username}</p>}
+                {request.identification_info && (
+                  <p className="whitespace-pre-wrap">Identification: {request.identification_info}</p>
+                )}
+                {request.reason && <p className="whitespace-pre-wrap">Reason: {request.reason}</p>}
+                {Array.isArray(request.evidence) && request.evidence.length > 0 && (
+                  <ul className="list-disc pl-4">
+                    {request.evidence.map((item, index) => {
+                      const url =
+                        typeof item === 'string'
+                          ? item
+                          : (item as { url?: string })?.url ?? '';
+                      return url ? (
+                        <li key={`${request.id}-evidence-${index}`}>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-electric-blue-600 underline"
+                          >
+                            {url}
+                          </a>
+                        </li>
+                      ) : null;
+                    })}
+                  </ul>
+                )}
+                {request.proof_documents && (
+                  <p className="whitespace-pre-wrap">Proof: {request.proof_documents}</p>
+                )}
+                {request.reviewed_at && (
+                  <p>
+                    Reviewed {new Date(request.reviewed_at).toLocaleString()}
+                    {request.reviewer_id ? ` by ${request.reviewer_id}` : ''}
+                  </p>
+                )}
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -695,6 +749,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
             </li>
           ))}
         </ul>
+        </div>
       )}
 
       {tab === 'settings' && (

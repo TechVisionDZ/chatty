@@ -91,7 +91,6 @@ describe('ProfilePage social features', () => {
 
     render(<ProfilePage currentUserId="user-1" profileId={null} />);
 
-    expect(await screen.findByRole('button', { name: 'Request verification' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Verification proof')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeInTheDocument();
   });
 });

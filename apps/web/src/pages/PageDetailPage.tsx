@@ -1,7 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
-import { VerifiedMark } from '@/components/ui/Brand';
+import { OwnerBadge, VerifiedMark } from '@/components/ui/Brand';
 import {
   alertClass,
   btnDanger,
@@ -23,6 +23,11 @@ import {
   type PageRecord,
   type PageRole,
 } from '@/features/pages/api';
+import {
+  fetchMyVerificationRequests,
+  submitVerificationRequest,
+  type VerificationRequest,
+} from '@/features/profile/api';
 import { errorMessage } from '@/lib/format';
 import { navigate } from '@/lib/router';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
@@ -42,6 +47,11 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [pageVerificationRequests, setPageVerificationRequests] = useState<
+    readonly VerificationRequest[]
+  >([]);
+  const [pageProofText, setPageProofText] = useState('');
+  const [pageVerificationNotice, setPageVerificationNotice] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
@@ -64,6 +74,37 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
   }, [pageId]);
 
   useAsyncEffect(() => load(), [load]);
+
+  useAsyncEffect(async () => {
+    if (!page || page.owner_id !== currentUserId) {
+      return;
+    }
+    try {
+      setPageVerificationRequests(await fetchMyVerificationRequests(currentUserId, 'page', pageId));
+    } catch {
+      setPageVerificationRequests([]);
+    }
+  }, [currentUserId, pageId, page?.owner_id]);
+
+  const requestPageVerification = async (event: FormEvent) => {
+    event.preventDefault();
+    const proof = pageProofText.trim();
+    if (!proof) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await submitVerificationRequest(currentUserId, proof, { type: 'page', id: pageId });
+      setPageProofText('');
+      setPageVerificationNotice('Page verification request submitted.');
+      setPageVerificationRequests(await fetchMyVerificationRequests(currentUserId, 'page', pageId));
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const act = async (action: () => Promise<unknown>, message?: string) => {
     setBusy(true);
@@ -165,7 +206,8 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
             <div className="min-w-0 flex-1">
               <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
                 {page.name}
-                {page.verified && <VerifiedMark />}
+                {page.is_owner_page && <OwnerBadge title="Chatty Platform Page" />}
+                {page.verified && !page.is_owner_page && <VerifiedMark />}
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 @{page.username}
@@ -291,6 +333,46 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
             </button>
           </div>
         </form>
+      )}
+
+      {page.owner_id === currentUserId && !page.verified && !page.is_owner_page && (
+        <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+          <h2 className="text-sm font-semibold tracking-wide uppercase">Page verification</h2>
+          {pageVerificationRequests.some((request) => request.status === 'pending') ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Your page verification application is pending review.
+            </p>
+          ) : (
+            <form onSubmit={(event) => void requestPageVerification(event)} className="space-y-2">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Request a blue verification mark for this Page. Add links that prove the Page's identity.
+              </p>
+              <textarea
+                value={pageProofText}
+                onChange={(event) => setPageProofText(event.target.value)}
+                rows={2}
+                maxLength={1000}
+                placeholder="https://..."
+                aria-label="Page verification proof"
+                className={inputClass}
+              />
+              <button type="submit" disabled={busy} className={btnPrimary}>
+                Request page verification
+              </button>
+            </form>
+          )}
+          {pageVerificationNotice && (
+            <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
+              {pageVerificationNotice}
+            </p>
+          )}
+          {pageVerificationRequests.map((request) => (
+            <p key={request.id} className="text-xs text-slate-500">
+              {request.status}
+              {request.rejection_reason ? ` · ${request.rejection_reason}` : ''}
+            </p>
+          ))}
+        </section>
       )}
 
       <section aria-labelledby="page-members-heading" className="space-y-2">

@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 17 },
+  { length: 18 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -15,6 +15,7 @@ const V14 = EXPECTED_VERSIONS[13];
 const V15 = EXPECTED_VERSIONS[14];
 const V16 = EXPECTED_VERSIONS[15];
 const V17 = EXPECTED_VERSIONS[16];
+const V18 = EXPECTED_VERSIONS[17];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -22,6 +23,7 @@ const SELECTABLE_RANGES = new Map([
   ['15', [V15]],
   ['16', [V16]],
   ['17', [V17]],
+  ['18', [V18]],
   ['14-15', [V14, V15]],
   ['13-15', [V13, V14, V15]],
   ['15-16', [V15, V16]],
@@ -211,6 +213,10 @@ function commandPlan(statusPath, planPath, range) {
     fail(`Migration 17 (${V17}) requires migration 16 (${V16}) to be applied first.`);
   }
 
+  if (selectedVersions.includes(V18) && !remoteSet.has(V17) && !selectedVersions.includes(V17)) {
+    fail(`Migration 18 (${V18}) requires migration 17 (${V17}) to be applied first.`);
+  }
+
   const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));
   const pendingBefore = EXPECTED_VERSIONS.filter((version) => !remoteSet.has(version));
   const plan = {
@@ -264,7 +270,13 @@ function commandList(planPath) {
 
 function commandVerify(statusPath, planPath) {
   const plan = readPlan(planPath);
-  const { remoteSet } = parseStatus(statusPath);
+  const { remoteSet, remoteVersions } = parseStatus(statusPath);
+  const localFiles = loadLocalMigrations();
+  for (const item of plan.selected) {
+    if (localFiles.get(item.version) !== item.file) {
+      fail(`Deployment plan entry for ${item.version} does not match the local migration file.`);
+    }
+  }
   const missing = plan.selected.filter((item) => !remoteSet.has(item.version));
   if (missing.length > 0) {
     fail(
@@ -272,6 +284,14 @@ function commandVerify(statusPath, planPath) {
         .map((item) => item.version)
         .join(', ')}`,
     );
+  }
+  const allowed = new Set([
+    ...plan.remoteAppliedBefore,
+    ...plan.selected.map((item) => item.version),
+  ]);
+  const unexpected = remoteVersions.filter((version) => !allowed.has(version));
+  if (unexpected.length > 0) {
+    fail(`Unexpected remote migration versions found: ${unexpected.sort().join(', ')}`);
   }
   console.log('Deployment verification passed successfully.');
   const summary = [

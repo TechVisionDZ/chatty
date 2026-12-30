@@ -25,6 +25,7 @@ export interface PageRecord {
   readonly is_private: boolean;
   readonly verification_status: string;
   readonly verified: boolean;
+  readonly is_owner_page?: boolean;
   readonly followers_count: number;
   readonly likes_count: number;
   readonly created_at: string;

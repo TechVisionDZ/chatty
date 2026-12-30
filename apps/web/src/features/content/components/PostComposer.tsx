@@ -49,6 +49,7 @@ export function PostComposer({
   const [linkDescription, setLinkDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [anonymous, setAnonymous] = useState(false);
 
   const chooseFiles = (selected: FileList | null) => {
     if (!selected) {
@@ -84,6 +85,7 @@ export function PostComposer({
     setLinkTitle('');
     setLinkDescription('');
     setVisibility(communityId ? 'community' : 'public');
+    setAnonymous(false);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -140,6 +142,7 @@ export function PostComposer({
         linkTitle: linkTitle.trim() || null,
         linkDescription: linkDescription.trim() || null,
         linkImage: null,
+        isAnonymous: Boolean(communityId) && anonymous,
       };
       await createPost(input);
       reset();
@@ -366,6 +369,16 @@ export function PostComposer({
                   <option value="followers">Followers</option>
                   <option value="private">Only me</option>
                 </select>
+              </label>
+            )}
+            {communityId && (
+              <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={anonymous}
+                  onChange={(event) => setAnonymous(event.target.checked)}
+                />
+                Post anonymously
               </label>
             )}
             <span className="text-xs text-slate-400">{content.length}/2000</span>

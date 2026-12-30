@@ -1,0 +1,305 @@
+package chatty.techvisiondz.com.feature.profile.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import chatty.techvisiondz.com.core.data.ChattyRepository
+import chatty.techvisiondz.com.core.model.FollowListUser
+import chatty.techvisiondz.com.core.model.FollowRequest
+import chatty.techvisiondz.com.core.model.Post
+import chatty.techvisiondz.com.core.model.ProfileDetail
+import chatty.techvisiondz.com.core.ui.extensionForMime
+import chatty.techvisiondz.com.core.util.userMessage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** UI state for the User Profile screen. */
+data class UserProfileUiState(
+    val profile: ProfileDetail? = null,
+    val posts: List<Post> = emptyList(),
+    val savedPosts: List<Post> = emptyList(),
+    val followList: List<FollowListUser> = emptyList(),
+    val followRequests: List<FollowRequest> = emptyList(),
+    val followStatus: String = "none",
+    val blockedByMe: Boolean = false,
+    val mutedByMe: Boolean = false,
+    val isOwnProfile: Boolean = false,
+    val isModerator: Boolean = false,
+    val tab: String = "posts",
+    val isLoading: Boolean = false,
+    val isActionBusy: Boolean = false,
+    val errorMessage: String? = null,
+    val message: String? = null,
+)
+
+/** ViewModel managing user profile state and interactions. */
+class UserProfileViewModel(
+    private val userId: String,
+    private val viewerId: String,
+    private val repo: ChattyRepository = ChattyRepository(),
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(UserProfileUiState(isOwnProfile = userId == viewerId, isLoading = true))
+    val uiState: StateFlow<UserProfileUiState> = _uiState.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun load() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        viewModelScope.launch {
+            runCatching {
+                val profile = repo.fetchProfile(userId)
+                val own = userId == viewerId
+                val posts = runCatching { repo.fetchFeed(viewerId, authorId = userId) }.getOrDefault(emptyList())
+                val followStatus = if (own) "none" else runCatching { repo.fetchFollowStatus(viewerId, userId) }.getOrDefault("none")
+                val blocked = if (own) false else runCatching { repo.isBlockedByMe(viewerId, userId) }.getOrDefault(false)
+                val muted = if (own) false else runCatching { repo.isMutedByMe(viewerId, userId) }.getOrDefault(false)
+                val requests = if (own) runCatching { repo.incomingFollowRequests(50) }.getOrDefault(emptyList()) else emptyList()
+                val roles = if (own) runCatching { repo.fetchMyRoles(viewerId) }.getOrDefault(emptySet()) else emptySet()
+                ProfileBundle(profile, posts, followStatus, blocked, muted, requests, roles)
+            }.onSuccess { bundle ->
+                _uiState.update {
+                    it.copy(
+                        profile = bundle.profile,
+                        posts = bundle.posts,
+                        followStatus = bundle.followStatus,
+                        blockedByMe = bundle.blocked,
+                        mutedByMe = bundle.muted,
+                        followRequests = bundle.requests,
+                        isModerator = bundle.roles.contains("moderator") || bundle.roles.contains("admin"),
+                        isLoading = false,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { cause ->
+                _uiState.update { it.copy(isLoading = false, errorMessage = cause.userMessage()) }
+            }
+        }
+    }
+
+    private data class ProfileBundle(
+        val profile: ProfileDetail?,
+        val posts: List<Post>,
+        val followStatus: String,
+        val blocked: Boolean,
+        val muted: Boolean,
+        val requests: List<FollowRequest>,
+        val roles: Set<String>,
+    )
+
+    fun selectTab(tab: String) {
+        _uiState.update { it.copy(tab = tab) }
+        viewModelScope.launch {
+            runCatching {
+                when (tab) {
+                    "followers" -> repo.fetchFollowList(userId, "followers")
+                    "following" -> repo.fetchFollowList(userId, "following")
+                    "saved" -> emptyList()
+                    else -> emptyList()
+                }
+            }.onSuccess { list ->
+                _uiState.update { it.copy(followList = list) }
+            }.onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+            if (tab == "saved") {
+                runCatching { repo.fetchBookmarkedPosts(viewerId) }
+                    .onSuccess { list -> _uiState.update { it.copy(savedPosts = list) } }
+                    .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+            }
+        }
+    }
+
+    private fun act(block: suspend () -> Unit) {
+        if (_uiState.value.isActionBusy) return
+        _uiState.update { it.copy(isActionBusy = true) }
+        viewModelScope.launch {
+            runCatching { block() }
+                .onSuccess { _uiState.update { it.copy(isActionBusy = false) } }
+                .onFailure { cause -> _uiState.update { it.copy(isActionBusy = false, message = cause.userMessage()) } }
+        }
+    }
+
+    fun toggleFollow() = act {
+        val current = _uiState.value.followStatus
+        if (current == "none") {
+            val status = repo.followUser(userId)
+            _uiState.update { state ->
+                state.copy(
+                    followStatus = status,
+                    profile = state.profile?.let {
+                        it.copy(followersCount = it.followersCount + if (status == "accepted") 1 else 0)
+                    },
+                    message = if (status == "pending") "Follow request sent." else "Now following.",
+                )
+            }
+        } else {
+            repo.unfollowUser(userId)
+            _uiState.update { state ->
+                state.copy(
+                    followStatus = "none",
+                    profile = state.profile?.let { it.copy(followersCount = (it.followersCount - 1).coerceAtLeast(0)) },
+                    message = "Unfollowed.",
+                )
+            }
+        }
+    }
+
+    fun toggleBlock() = act {
+        if (_uiState.value.blockedByMe) {
+            repo.unblockUser(userId)
+            _uiState.update { it.copy(blockedByMe = false, message = "User unblocked.") }
+        } else {
+            repo.blockUser(userId)
+            _uiState.update { it.copy(blockedByMe = true, followStatus = "none", message = "User blocked.") }
+        }
+        load()
+    }
+
+    fun toggleMute() = act {
+        if (_uiState.value.mutedByMe) {
+            repo.unmuteUser(userId)
+            _uiState.update { it.copy(mutedByMe = false, message = "User unmuted.") }
+        } else {
+            repo.muteUser(userId)
+            _uiState.update { it.copy(mutedByMe = true, message = "User muted.") }
+        }
+    }
+
+    fun report(reason: String, details: String) = act {
+        repo.reportContent("user", userId, reason, details)
+        _uiState.update { it.copy(message = "Report submitted.") }
+    }
+
+    fun acceptRequest(followerId: String) = act {
+        repo.acceptFollowRequest(followerId)
+        load()
+    }
+
+    fun rejectRequest(followerId: String) = act {
+        repo.rejectFollowRequest(followerId)
+        load()
+    }
+
+    fun saveProfile(
+        displayName: String,
+        bio: String,
+        website: String,
+        location: String,
+        locationVisible: Boolean,
+        isPrivate: Boolean,
+    ) = act {
+        repo.updateProfile(
+            userId = viewerId,
+            displayName = displayName.trim(),
+            bio = bio.trim(),
+            website = website.trim(),
+            location = location.trim(),
+            locationVisible = locationVisible,
+            isPrivate = isPrivate,
+        )
+        _uiState.update { it.copy(message = "Profile updated.") }
+        load()
+    }
+
+    fun uploadImage(kind: String, bytes: ByteArray, mime: String) {
+        if (_uiState.value.isActionBusy) return
+        _uiState.update { it.copy(isActionBusy = true) }
+        viewModelScope.launch {
+            runCatching {
+                val bucket = if (kind == "avatar") "avatars" else "covers"
+                val uploaded = repo.uploadPublicMedia(bucket, viewerId, bytes, mime, extensionForMime(mime))
+                if (kind == "avatar") repo.updateProfile(viewerId, avatarUrl = uploaded.url)
+                else repo.updateProfile(viewerId, coverUrl = uploaded.url)
+            }.onSuccess {
+                _uiState.update { it.copy(isActionBusy = false, message = "${kind.replaceFirstChar { it.uppercase() }} updated.") }
+                load()
+            }.onFailure { cause ->
+                _uiState.update { it.copy(isActionBusy = false, message = cause.userMessage()) }
+            }
+        }
+    }
+
+    fun startConversation(onOpen: (String, String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repo.getOrCreateDirectConversation(userId) }
+                .onSuccess { conversationId ->
+                    onOpen(conversationId, _uiState.value.profile?.displayName ?: "Direct message")
+                }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    private fun updatePostInState(postId: String, transform: (Post) -> Post) {
+        _uiState.update { state ->
+            state.copy(
+                posts = state.posts.map { p -> if (p.id == postId) transform(p) else if (p.repost?.id == postId) p.copy(repost = transform(p.repost)) else p },
+                savedPosts = state.savedPosts.map { p -> if (p.id == postId) transform(p) else p },
+            )
+        }
+    }
+
+    private fun target(post: Post): Post = if (post.repostOf != null && post.content.isBlank()) post.repost ?: post else post
+
+    fun toggleLike(post: Post) {
+        val actual = target(post)
+        viewModelScope.launch {
+            runCatching { repo.togglePostLike(actual.id, viewerId, actual.liked) }
+                .onSuccess {
+                    updatePostInState(actual.id) {
+                        it.copy(liked = !it.liked, likesCount = (it.likesCount + if (it.liked) -1 else 1).coerceAtLeast(0))
+                    }
+                }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun toggleBookmark(post: Post) {
+        val actual = target(post)
+        viewModelScope.launch {
+            runCatching { repo.toggleBookmark(actual.id, viewerId, actual.bookmarked) }
+                .onSuccess {
+                    updatePostInState(actual.id) { it.copy(bookmarked = !it.bookmarked) }
+                }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun repost(post: Post) {
+        val actual = target(post)
+        viewModelScope.launch {
+            runCatching {
+                if (actual.repostOf != null && actual.authorId == viewerId) repo.unrepost(actual.repostOf, viewerId) else repo.repost(actual.id)
+            }.onSuccess { load() }.onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun deletePost(post: Post) {
+        val actual = target(post)
+        viewModelScope.launch {
+            runCatching { repo.deletePost(actual.id) }
+                .onSuccess { load() }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun reportPost(post: Post, reason: String, details: String) {
+        viewModelScope.launch {
+            runCatching { repo.reportContent("post", target(post).id, reason, details) }
+                .onSuccess { _uiState.update { it.copy(message = "Report submitted.") } }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun vote(optionId: String, post: Post) {
+        val actual = target(post)
+        if (actual.votedOptionId == optionId) return
+        viewModelScope.launch {
+            runCatching { repo.votePoll(optionId) }.onSuccess { load() }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun clearMessage() = _uiState.update { it.copy(message = null) }
+}

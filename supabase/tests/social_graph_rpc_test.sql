@@ -402,12 +402,14 @@ BEGIN
     SELECT chatty.follow_user('55555555-5555-5555-5555-555555555555') INTO v_status;
     ASSERT v_status = 'accepted', 'Bob following public Erin should be accepted';
 
+    SET LOCAL ROLE postgres;
     INSERT INTO chatty.posts (id, author_id, content)
     VALUES (
         'b0b0b0b0-0000-4000-8000-000000000001',
         '22222222-2222-2222-2222-222222222222',
         'Bob post for block isolation test'
     );
+    SET LOCAL ROLE authenticated;
 END $$;
 
 -- ----------------------------------------------------------------------------
@@ -582,8 +584,7 @@ BEGIN
     WHERE id = '22222222-2222-2222-2222-222222222222';
     ASSERT v_count = 1, 'Blocking should remove accepted Alice follow, leaving Dave';
 
-    SELECT count(*) INTO v_count FROM chatty.posts
-    WHERE id = 'b0b0b0b0-0000-4000-8000-000000000001';
+    SELECT count(*) INTO v_count FROM chatty.get_posts(p_post_id => 'b0b0b0b0-0000-4000-8000-000000000001');
     ASSERT v_count = 1, 'Bob should see his own post';
 
     -- Idempotent block does not double-decrement counters.
@@ -648,8 +649,7 @@ BEGIN
     WHERE id = '22222222-2222-2222-2222-222222222222';
     ASSERT v_count = 0, 'Blocked profile must not be visible through RLS';
 
-    SELECT count(*) INTO v_count FROM chatty.posts
-    WHERE id = 'b0b0b0b0-0000-4000-8000-000000000001';
+    SELECT count(*) INTO v_count FROM chatty.get_posts(p_post_id => 'b0b0b0b0-0000-4000-8000-000000000001');
     ASSERT v_count = 0, 'Blocked author posts must not be visible through RLS';
 
     SELECT count(*) INTO v_count FROM chatty.search_users('bob');
@@ -693,8 +693,7 @@ BEGIN
     WHERE id = '22222222-2222-2222-2222-222222222222';
     ASSERT v_count = 1, 'Unrelated user should still see public Bob profile';
 
-    SELECT count(*) INTO v_count FROM chatty.posts
-    WHERE id = 'b0b0b0b0-0000-4000-8000-000000000001';
+    SELECT count(*) INTO v_count FROM chatty.get_posts(p_post_id => 'b0b0b0b0-0000-4000-8000-000000000001');
     ASSERT v_count = 1, 'Unrelated user should still see Bob post';
 END $$;
 

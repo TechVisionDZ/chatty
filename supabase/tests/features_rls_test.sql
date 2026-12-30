@@ -157,14 +157,14 @@ DECLARE
     v_count INTEGER;
     v_likes INTEGER;
 BEGIN
-    SELECT id INTO v_post_id FROM chatty.posts
-    WHERE author_id = 'a1111111-1111-4111-8111-111111111111' AND content LIKE 'Hello world%';
+    SELECT id INTO v_post_id FROM chatty.get_posts(NULL, NULL, 100, 0, NULL, 'a1111111-1111-4111-8111-111111111111')
+    WHERE content LIKE 'Hello world%';
 
     ASSERT chatty.follow_user('a1111111-1111-4111-8111-111111111111') = 'accepted',
         'Bob follows public Alice';
 
     INSERT INTO chatty.post_likes (post_id, user_id) VALUES (v_post_id, auth.uid());
-    SELECT likes_count INTO v_likes FROM chatty.posts WHERE id = v_post_id;
+    SELECT likes_count INTO v_likes FROM chatty.get_posts(p_post_id => v_post_id);
     ASSERT v_likes = 1, 'Like counter should increment';
 
     -- Duplicate like rejected by primary key
@@ -176,7 +176,7 @@ BEGIN
 
     INSERT INTO chatty.comments (post_id, author_id, content)
     VALUES (v_post_id, auth.uid(), 'Nice post!') RETURNING id INTO v_comment_id;
-    ASSERT (SELECT comments_count FROM chatty.posts WHERE id = v_post_id) = 1,
+    ASSERT (SELECT comments_count FROM chatty.get_posts(p_post_id => v_post_id)) = 1,
         'Comment counter should increment';
 
     INSERT INTO chatty.comment_likes (comment_id, user_id) VALUES (v_comment_id, auth.uid());
@@ -187,8 +187,8 @@ BEGIN
     INSERT INTO chatty.bookmarks (user_id, post_id) VALUES (auth.uid(), v_post_id);
 
     -- Poll vote
-    SELECT id INTO v_poll_post_id FROM chatty.posts
-    WHERE author_id = 'a1111111-1111-4111-8111-111111111111' AND content = 'Best colour?';
+    SELECT id INTO v_poll_post_id FROM chatty.get_posts(NULL, NULL, 100, 0, NULL, 'a1111111-1111-4111-8111-111111111111')
+    WHERE content = 'Best colour?';
     SELECT id INTO v_option_id FROM chatty.poll_options
     WHERE post_id = v_poll_post_id AND option_text = 'Blue';
     PERFORM chatty.vote_poll(v_option_id);
@@ -204,7 +204,7 @@ BEGIN
 
     -- Repost
     PERFORM chatty.create_post('', 'public', NULL, '[]'::jsonb, NULL, v_post_id);
-    ASSERT (SELECT reposts_count FROM chatty.posts WHERE id = v_post_id) = 1,
+    ASSERT (SELECT reposts_count FROM chatty.get_posts(p_post_id => v_post_id)) = 1,
         'Repost counter should increment';
 
     -- Duplicate repost rejected
@@ -250,8 +250,8 @@ DECLARE
     v_reply_id UUID;
     v_count INTEGER;
 BEGIN
-    SELECT id INTO v_post_id FROM chatty.posts
-    WHERE author_id = 'a1111111-1111-4111-8111-111111111111' AND content LIKE 'Hello world%';
+    SELECT id INTO v_post_id FROM chatty.get_posts(NULL, NULL, 100, 0, NULL, 'a1111111-1111-4111-8111-111111111111')
+    WHERE content LIKE 'Hello world%';
     SELECT id INTO v_comment_id FROM chatty.comments
     WHERE post_id = v_post_id AND author_id = 'b2222222-2222-4222-8222-222222222222' LIMIT 1;
 
@@ -303,9 +303,9 @@ BEGIN
 
     -- Owner can post into community
     v_post_id := chatty.create_post('Welcome to Chatty Devs', 'public', v_community_id);
-    ASSERT (SELECT community_id FROM chatty.posts WHERE id = v_post_id) = v_community_id,
+    ASSERT (SELECT community_id FROM chatty.get_posts(p_post_id => v_post_id)) = v_community_id,
         'Community post should reference its community';
-    ASSERT (SELECT visibility FROM chatty.posts WHERE id = v_post_id) = 'community',
+    ASSERT (SELECT visibility FROM chatty.get_posts(p_post_id => v_post_id)) = 'community',
         'Community post visibility forced to community';
 
     -- Alice owns the community: approving a request that does not exist returns false
@@ -348,7 +348,7 @@ BEGIN
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
     -- Bob is a member now, so the above should have succeeded; check count
-    SELECT count(*) INTO v_count FROM chatty.posts WHERE community_id = v_public;
+    SELECT count(*) INTO v_count FROM chatty.get_posts(NULL, NULL, 100, 0, v_public);
     ASSERT v_count = 2, 'Member should be able to post in a public community';
 END $$;
 
@@ -394,9 +394,9 @@ DECLARE
 BEGIN
     SELECT count(*) INTO v_count FROM chatty.communities WHERE id = v_private;
     ASSERT v_count = 0, 'Private community hidden from non-members';
-    SELECT count(*) INTO v_count FROM chatty.posts WHERE id = v_private_post;
+    SELECT count(*) INTO v_count FROM chatty.get_posts(p_post_id => v_private_post);
     ASSERT v_count = 0, 'Private community posts hidden from non-members';
-    SELECT count(*) INTO v_count FROM chatty.posts WHERE community_id = v_public;
+    SELECT count(*) INTO v_count FROM chatty.get_posts(NULL, NULL, 100, 0, v_public);
     ASSERT v_count >= 2, 'Public community posts visible to authenticated non-members';
     SELECT count(*) INTO v_count FROM chatty.community_members WHERE community_id = v_private;
     ASSERT v_count = 0, 'Private community membership hidden from non-members';
@@ -594,8 +594,7 @@ BEGIN
     SELECT count(*) INTO v_count FROM chatty.profiles
     WHERE id = 'a1111111-1111-4111-8111-111111111111';
     ASSERT v_count = 0, 'Blocked user cannot view blocker profile';
-    SELECT count(*) INTO v_count FROM chatty.posts
-    WHERE author_id = 'a1111111-1111-4111-8111-111111111111';
+    SELECT count(*) INTO v_count FROM chatty.get_posts(NULL, NULL, 100, 0, NULL, 'a1111111-1111-4111-8111-111111111111');
     ASSERT v_count = 0, 'Blocked user cannot view blocker posts';
 END $$;
 
@@ -782,7 +781,7 @@ BEGIN
 
     -- Dave cannot export or delete somebody else's data: RPCs only ever use auth.uid()
     PERFORM chatty.deactivate_my_account();
-    ASSERT (SELECT deactivated_at IS NOT NULL FROM chatty.profiles WHERE id = auth.uid()),
+    ASSERT (SELECT deactivated_at IS NOT NULL FROM chatty.get_my_profile()),
         'Account should be deactivated';
 
     SELECT count(*) INTO v_count FROM chatty.profiles
@@ -790,7 +789,7 @@ BEGIN
     ASSERT v_count = 0, 'Deactivated user cannot view other profiles';
 
     PERFORM chatty.reactivate_my_account();
-    ASSERT (SELECT deactivated_at IS NULL FROM chatty.profiles WHERE id = auth.uid()),
+    ASSERT (SELECT deactivated_at IS NULL FROM chatty.get_my_profile()),
         'Account should be reactivated';
 
     -- Roles are readable by their owner only

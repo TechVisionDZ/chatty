@@ -1,0 +1,367 @@
+import { useCallback, useState, type FormEvent } from 'react';
+
+import { Avatar } from '@/components/ui/Avatar';
+import { VerifiedMark } from '@/components/ui/Brand';
+import {
+  alertClass,
+  btnDanger,
+  btnPrimary,
+  btnSecondary,
+  inputClass,
+  labelClass,
+} from '@/components/ui/styles';
+import {
+  deletePage,
+  fetchPageById,
+  fetchPageMembers,
+  followPage,
+  removePageMember,
+  setPageMemberRole,
+  unfollowPage,
+  updatePage,
+  type PageMember,
+  type PageRecord,
+  type PageRole,
+} from '@/features/pages/api';
+import { errorMessage } from '@/lib/format';
+import { navigate } from '@/lib/router';
+import { useAsyncEffect } from '@/lib/useAsyncEffect';
+
+interface PageDetailPageProps {
+  readonly currentUserId: string;
+  readonly pageId: string;
+}
+
+const ASSIGNABLE_ROLES: readonly PageRole[] = ['admin', 'moderator', 'follower'];
+
+export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
+  const [page, setPage] = useState<PageRecord | null>(null);
+  const [members, setMembers] = useState<readonly PageMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('');
+  const [website, setWebsite] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [nextPage, nextMembers] = await Promise.all([
+        fetchPageById(pageId),
+        fetchPageMembers(pageId).catch(() => [] as PageMember[]),
+      ]);
+      setPage(nextPage);
+      setMembers(nextMembers);
+      setError(null);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [pageId]);
+
+  useAsyncEffect(() => load(), [load]);
+
+  const act = async (action: () => Promise<unknown>, message?: string) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+      if (message) {
+        setNotice(message);
+      }
+      await load();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <p role="status" className="text-sm text-slate-500">
+        Loading page…
+      </p>
+    );
+  }
+
+  if (!page) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <button type="button" onClick={() => navigate('pages')} className={btnSecondary}>
+          ← All pages
+        </button>
+        <div role="alert" className={alertClass}>
+          {error ?? 'This page is unavailable or private.'}
+        </div>
+      </div>
+    );
+  }
+
+  const myMembership = members.find((member) => member.user_id === currentUserId) ?? null;
+  const canManage =
+    page.owner_id === currentUserId ||
+    myMembership?.role === 'owner' ||
+    myMembership?.role === 'admin';
+  const isFollowing = Boolean(myMembership) && myMembership?.role === 'follower';
+
+  const startEdit = () => {
+    setName(page.name);
+    setDescription(page.description ?? '');
+    setCategory(page.category ?? '');
+    setWebsite(page.website ?? '');
+    setEditing(true);
+  };
+
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    await act(
+      () =>
+        updatePage(page.id, {
+          name: name.trim(),
+          description: description.trim() || null,
+          category: category.trim() || null,
+          website: website.trim() || null,
+        }),
+      'Page updated.',
+    );
+    setEditing(false);
+  };
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <button type="button" onClick={() => navigate('pages')} className={btnSecondary}>
+        ← All pages
+      </button>
+
+      {error && (
+        <div role="alert" className={alertClass}>
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
+          {notice}
+        </div>
+      )}
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800/80 dark:bg-slate-900/60">
+        {page.cover_url ? (
+          <img src={page.cover_url} alt="" className="h-32 w-full object-cover sm:h-44" />
+        ) : (
+          <div className="h-24 w-full bg-gradient-to-r from-electric-blue-500/60 via-ice-cyan-500/60 to-violet-500/60 sm:h-32" />
+        )}
+        <div className="space-y-3 p-4">
+          <div className="flex flex-wrap items-start gap-3">
+            <Avatar name={page.name} url={page.avatar_url} size="lg" />
+            <div className="min-w-0 flex-1">
+              <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+                {page.name}
+                {page.verified && <VerifiedMark />}
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                @{page.username}
+                {page.category ? ` · ${page.category}` : ''} ·{' '}
+                {page.is_private ? 'Private' : 'Public'} · {page.followers_count} followers
+              </p>
+              {page.description && (
+                <p className="mt-2 text-sm whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                  {page.description}
+                </p>
+              )}
+              {(page.website || page.contact_info) && (
+                <p className="mt-1 flex flex-wrap gap-3 text-xs">
+                  {page.website && (
+                    <a
+                      href={page.website}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+                    >
+                      {page.website}
+                    </a>
+                  )}
+                  {page.contact_info && (
+                    <span className="text-slate-500 dark:text-slate-400">{page.contact_info}</span>
+                  )}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {!myMembership && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void act(() => followPage(page.id), 'You follow this page.')
+                }
+                className={btnPrimary}
+              >
+                Follow page
+              </button>
+            )}
+            {isFollowing && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void act(() => unfollowPage(page.id), 'You unfollowed this page.')
+                }
+                className={btnSecondary}
+              >
+                Unfollow
+              </button>
+            )}
+            {canManage && (
+              <button type="button" onClick={startEdit} className={btnSecondary}>
+                Manage page
+              </button>
+            )}
+            {page.owner_id === currentUserId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm('Delete this page permanently?')) {
+                    void act(async () => {
+                      await deletePage(page.id);
+                      navigate('pages');
+                    }, 'Page deleted.');
+                  }
+                }}
+                className={`${btnDanger} ml-auto`}
+              >
+                Delete page
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {canManage && editing && (
+        <form
+          onSubmit={(event) => void saveEdit(event)}
+          className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60"
+        >
+          <label className="block">
+            <span className={labelClass}>Page name</span>
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={labelClass}>Category</span>
+            <input
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={labelClass}>Description</span>
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              rows={3}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={labelClass}>Website</span>
+            <input
+              value={website}
+              onChange={(event) => setWebsite(event.target.value)}
+              type="url"
+              className={inputClass}
+            />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" disabled={busy} className={btnPrimary}>
+              Save page
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className={btnSecondary}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <section aria-labelledby="page-members-heading" className="space-y-2">
+        <h2 id="page-members-heading" className="text-sm font-semibold tracking-wide uppercase">
+          Members and roles
+        </h2>
+        {members.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">No members yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {members.map((member) => (
+              <li
+                key={member.user_id}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/70 bg-white/70 p-3 text-sm dark:border-slate-800/70 dark:bg-slate-900/50"
+              >
+                <Avatar
+                  name={member.display_name ?? member.username ?? '?'}
+                  url={member.avatar_url}
+                  size="xs"
+                />
+                <span className="font-medium">
+                  {member.display_name ?? member.username ?? member.user_id}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase dark:bg-slate-800">
+                  {member.role}
+                </span>
+                {canManage && member.role !== 'owner' && member.user_id !== currentUserId && (
+                  <span className="ml-auto flex flex-wrap gap-1.5">
+                    <select
+                      aria-label={`Role for ${member.display_name ?? member.username ?? member.user_id}`}
+                      value={member.role}
+                      onChange={(event) =>
+                        void act(
+                          () =>
+                            setPageMemberRole(
+                              page.id,
+                              member.user_id,
+                              event.target.value as PageRole,
+                            ),
+                          'Member role updated.',
+                        )
+                      }
+                      className="rounded-md border border-slate-300 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {ASSIGNABLE_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {role}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(() => removePageMember(page.id, member.user_id), 'Member removed.')
+                      }
+                      className="rounded-md border border-red-500/30 px-2 py-1 text-xs text-red-500 hover:bg-red-500/10"
+                    >
+                      Remove
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -3,15 +3,60 @@ import { supabase } from '@/lib/supabase';
 import { uploadPublicMedia } from '@/features/content/api';
 import type { UserProfile } from '@/features/social/types';
 
+export type PrivacyAudience = 'public' | 'followers' | 'friends' | 'private';
+
+export type PrivacySettings = Readonly<Record<string, PrivacyAudience>>;
+
+/** Personal profile fields added by migration 16 with their privacy setting key. */
+export const EXTENDED_PROFILE_FIELDS = [
+  { key: 'first_name', label: 'First name', kind: 'text' },
+  { key: 'last_name', label: 'Last name', kind: 'text' },
+  { key: 'dob', label: 'Date of birth', kind: 'date' },
+  { key: 'gender', label: 'Gender', kind: 'text' },
+  { key: 'marital_status', label: 'Marital status', kind: 'text' },
+  { key: 'employment_status', label: 'Employment status', kind: 'text' },
+  { key: 'job_title', label: 'Job title', kind: 'text' },
+  { key: 'workplace', label: 'Workplace', kind: 'text' },
+  { key: 'education', label: 'Education', kind: 'text' },
+  { key: 'city', label: 'City', kind: 'text' },
+  { key: 'country', label: 'Country', kind: 'text' },
+  { key: 'interests', label: 'Interests (comma separated)', kind: 'list' },
+] as const;
+
+export type ExtendedProfileFieldKey = (typeof EXTENDED_PROFILE_FIELDS)[number]['key'];
+
+export const PRIVACY_AUDIENCES: readonly PrivacyAudience[] = [
+  'public',
+  'followers',
+  'friends',
+  'private',
+];
+
 export interface ExtendedProfile extends UserProfile {
   readonly website: string | null;
   readonly location: string | null;
   readonly location_visible: boolean;
   readonly verified: boolean;
+  readonly is_vip?: boolean;
+  readonly vip_title?: string | null;
   readonly last_active_at: string | null;
   readonly deactivated_at?: string | null;
   readonly is_suspended?: boolean;
   readonly suspended_reason?: string | null;
+  readonly first_name?: string | null;
+  readonly last_name?: string | null;
+  readonly dob?: string | null;
+  readonly gender?: string | null;
+  readonly marital_status?: string | null;
+  readonly employment_status?: string | null;
+  readonly job_title?: string | null;
+  readonly workplace?: string | null;
+  readonly education?: string | null;
+  readonly city?: string | null;
+  readonly country?: string | null;
+  readonly interests?: readonly string[] | null;
+  readonly social_links?: Readonly<Record<string, string>> | null;
+  readonly privacy_settings?: PrivacySettings | null;
 }
 
 export interface ProfileFormPatch {
@@ -23,6 +68,100 @@ export interface ProfileFormPatch {
   readonly is_private?: boolean;
   readonly avatar_url?: string | null;
   readonly cover_url?: string | null;
+  readonly first_name?: string | null;
+  readonly last_name?: string | null;
+  readonly dob?: string | null;
+  readonly gender?: string | null;
+  readonly marital_status?: string | null;
+  readonly employment_status?: string | null;
+  readonly job_title?: string | null;
+  readonly workplace?: string | null;
+  readonly education?: string | null;
+  readonly city?: string | null;
+  readonly country?: string | null;
+  readonly interests?: string[] | null;
+  readonly social_links?: Record<string, string>;
+  readonly privacy_settings?: PrivacySettings;
+}
+
+export interface VerificationRequest {
+  readonly id: string;
+  readonly user_id: string;
+  readonly target_type: string;
+  readonly target_id: string;
+  readonly proof_documents: string | null;
+  readonly status: 'pending' | 'approved' | 'rejected';
+  readonly rejection_reason: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export async function fetchMyVerificationRequests(userId: string): Promise<VerificationRequest[]> {
+  const { data, error } = await supabase
+    .from('verification_requests')
+    .select('*')
+    .eq('target_type', 'profile')
+    .eq('target_id', userId)
+    .order('created_at', { ascending: false });
+  throwIfError(error);
+  return (data ?? []) as unknown as VerificationRequest[];
+}
+
+export async function submitVerificationRequest(
+  userId: string,
+  proofDocuments: string,
+): Promise<string> {
+  const { data, error } = await supabase.rpc('submit_verification_request', {
+    p_target_type: 'profile',
+    p_target_id: userId,
+    p_proof_documents: proofDocuments.trim(),
+  });
+  throwIfError(error);
+  if (typeof data !== 'string') {
+    throw new Error('Verification request was not created.');
+  }
+  return data;
+}
+
+export interface VerificationRequestRow {
+  readonly id: string;
+  readonly user_id: string;
+  readonly username: string;
+  readonly display_name: string;
+  readonly avatar_url: string | null;
+  readonly target_type: string;
+  readonly target_id: string;
+  readonly target_name: string | null;
+  readonly proof_documents: string;
+  readonly status: string;
+  readonly rejection_reason: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+export async function listVerificationRequests(
+  status: string = 'pending',
+  limit = 100,
+): Promise<VerificationRequestRow[]> {
+  const { data, error } = await supabase.rpc('list_verification_requests', {
+    p_status: status,
+    p_limit: limit,
+  });
+  throwIfError(error);
+  return (data ?? []) as unknown as VerificationRequestRow[];
+}
+
+export async function reviewVerificationRequest(
+  requestId: string,
+  approve: boolean,
+  rejectionReason?: string,
+): Promise<void> {
+  const { error } = await supabase.rpc('review_verification_request', {
+    p_request_id: requestId,
+    p_approve: approve,
+    p_rejection_reason: rejectionReason ?? null,
+  });
+  throwIfError(error);
 }
 
 interface PostgrestErrorLike {
@@ -35,18 +174,19 @@ function throwIfError(error: PostgrestErrorLike | null): void {
   }
 }
 
-export async function fetchMyProfile(userId: string): Promise<ExtendedProfile> {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+export async function fetchMyProfile(): Promise<ExtendedProfile> {
+  const { data, error } = await supabase.rpc('get_my_profile');
   throwIfError(error);
-  if (!data) {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) {
     throw new Error('Profile not found.');
   }
-  return data as unknown as ExtendedProfile;
+  return row as unknown as ExtendedProfile;
 }
 
 export async function fetchProfileById(userId: string): Promise<ExtendedProfile | null> {
   const { data, error } = await supabase
-    .from('profiles')
+    .from('profiles_public')
     .select('*')
     .eq('id', userId)
     .maybeSingle();
@@ -55,13 +195,13 @@ export async function fetchProfileById(userId: string): Promise<ExtendedProfile 
 }
 
 export async function updateMyProfile(
-  userId: string,
+  _userId: string,
   patch: ProfileFormPatch,
 ): Promise<ExtendedProfile> {
   const { data, error } = await supabase
     .from('profiles')
     .update(patch)
-    .eq('id', userId)
+    .eq('id', _userId)
     .select('*')
     .single();
   throwIfError(error);

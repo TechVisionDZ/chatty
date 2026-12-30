@@ -65,11 +65,11 @@ fun javaString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
 android {
-    namespace = "com.chatty.app"
+    namespace = "chatty.techvisiondz.com"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.chatty.app"
+        applicationId = "chatty.techvisiondz.com"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

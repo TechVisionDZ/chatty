@@ -19,6 +19,8 @@ import { FeedPage } from '@/pages/FeedPage';
 import { LegalPage } from '@/pages/LegalPage';
 import { MessagesPage } from '@/pages/MessagesPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
+import { PageDetailPage } from '@/pages/PageDetailPage';
+import { PagesPage } from '@/pages/PagesPage';
 import { PostDetailPage } from '@/pages/PostDetailPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -85,6 +87,10 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     page = <CommunitiesPage currentUserId={userId} />;
   } else if (first === 'c' && second) {
     page = <CommunityDetailPage currentUserId={userId} communityId={second} />;
+  } else if (first === 'pages') {
+    page = <PagesPage currentUserId={userId} />;
+  } else if (first === 'p' && second) {
+    page = <PageDetailPage currentUserId={userId} pageId={second} />;
   } else if (first === 'notifications') {
     page = <NotificationsPage currentUserId={userId} />;
   } else if (first === 'settings') {

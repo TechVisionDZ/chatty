@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
 import {
   alertClass,
   btnDanger,
@@ -9,24 +10,37 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/styles';
-import { fetchBookmarkedPosts, fetchFeed, fetchFollowList } from '@/features/content/api';
+import {
+  fetchArchivedPosts,
+  fetchBookmarkedPosts,
+  fetchFeed,
+  fetchFollowList,
+} from '@/features/content/api';
 import { PostCard } from '@/features/content/components/PostCard';
 import type { FollowListUser, Post } from '@/features/content/types';
 import { getOrCreateDirectConversation } from '@/features/messages/api';
 import {
+  EXTENDED_PROFILE_FIELDS,
+  PRIVACY_AUDIENCES,
   blockUser,
   fetchFollowStatus,
   fetchMyProfile,
+  fetchMyVerificationRequests,
   fetchProfileById,
   isBlockedByMe,
   isMutedByMe,
   muteUser,
+  submitVerificationRequest,
   unblockUser,
   unmuteUser,
   updateMyProfile,
   uploadProfileImage,
   type ExtendedProfile,
+  type ExtendedProfileFieldKey,
+  type PrivacyAudience,
+  type PrivacySettings,
   type ProfileFormPatch,
+  type VerificationRequest,
 } from '@/features/profile/api';
 import { followUser, unfollowUser } from '@/features/social/api';
 import { errorMessage, formatCount } from '@/lib/format';
@@ -39,7 +53,14 @@ interface ProfilePageProps {
   readonly initialTab?: string | undefined;
 }
 
-type Tab = 'posts' | 'followers' | 'following' | 'saved';
+type Tab = 'posts' | 'followers' | 'following' | 'saved' | 'archived';
+
+const PRIVACY_LABELS: Record<PrivacyAudience, string> = {
+  public: 'Public',
+  followers: 'Followers only',
+  friends: 'Friends only',
+  private: 'Only me',
+};
 
 function ProfileEditor({
   profile,
@@ -56,6 +77,23 @@ function ProfileEditor({
   const [location, setLocation] = useState(profile.location ?? '');
   const [locationVisible, setLocationVisible] = useState(profile.location_visible);
   const [isPrivate, setIsPrivate] = useState(profile.is_private);
+  const [extended, setExtended] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const field of EXTENDED_PROFILE_FIELDS) {
+      const value = profile[field.key];
+      initial[field.key] =
+        typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : '';
+    }
+    return initial;
+  });
+  const [privacy, setPrivacy] = useState<PrivacySettings>(profile.privacy_settings ?? {});
+  const [socialLinks, setSocialLinks] = useState<Record<string, string>>({
+    facebook: profile.social_links?.facebook ?? '',
+    x: profile.social_links?.x ?? '',
+    instagram: profile.social_links?.instagram ?? '',
+    linkedin: profile.social_links?.linkedin ?? '',
+    youtube: profile.social_links?.youtube ?? '',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -81,6 +119,27 @@ function ProfileEditor({
         location: location.trim() || null,
         location_visible: locationVisible,
         is_private: isPrivate,
+        first_name: extended.first_name?.trim() || null,
+        last_name: extended.last_name?.trim() || null,
+        dob: extended.dob?.trim() || null,
+        gender: extended.gender?.trim() || null,
+        marital_status: extended.marital_status?.trim() || null,
+        employment_status: extended.employment_status?.trim() || null,
+        job_title: extended.job_title?.trim() || null,
+        workplace: extended.workplace?.trim() || null,
+        education: extended.education?.trim() || null,
+        city: extended.city?.trim() || null,
+        country: extended.country?.trim() || null,
+        interests: (extended.interests ?? '')
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0),
+        social_links: Object.fromEntries(
+          Object.entries(socialLinks)
+            .map(([key, value]) => [key, (value ?? '').trim()] as const)
+            .filter(([, value]) => value.length > 0),
+        ),
+        privacy_settings: privacy,
       };
       onSaved(await updateMyProfile(profile.id, patch));
       setNotice('Profile updated.');
@@ -199,6 +258,72 @@ function ProfileEditor({
           />
         </label>
       </div>
+      <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+        <legend className="px-1 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+          Personal information and privacy
+        </legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {EXTENDED_PROFILE_FIELDS.map((field) => (
+            <div key={field.key} className="space-y-1">
+              <label className="block">
+                <span className={labelClass}>{field.label}</span>
+                <input
+                  type={field.kind === 'date' ? 'date' : 'text'}
+                  value={extended[field.key] ?? ''}
+                  onChange={(event) =>
+                    setExtended((previous) => ({ ...previous, [field.key]: event.target.value }))
+                  }
+                  className={inputClass}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span>Visible to</span>
+                <select
+                  aria-label={`${field.label} privacy`}
+                  value={privacy[field.key] ?? 'public'}
+                  onChange={(event) =>
+                    setPrivacy((previous) => ({
+                      ...previous,
+                      [field.key]: event.target.value as PrivacyAudience,
+                    }))
+                  }
+                  className="rounded-lg border border-slate-200 bg-white/80 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {PRIVACY_AUDIENCES.map((audience) => (
+                    <option key={audience} value={audience}>
+                      {PRIVACY_LABELS[audience]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(
+            [
+              ['facebook', 'Facebook'],
+              ['x', 'X / Twitter'],
+              ['instagram', 'Instagram'],
+              ['linkedin', 'LinkedIn'],
+              ['youtube', 'YouTube'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="block">
+              <span className={labelClass}>{label}</span>
+              <input
+                type="url"
+                value={socialLinks[key] ?? ''}
+                onChange={(event) =>
+                  setSocialLinks((previous) => ({ ...previous, [key]: event.target.value }))
+                }
+                placeholder="https://…"
+                className={inputClass}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="flex flex-wrap gap-4 text-sm">
         <label className="flex items-center gap-2">
           <input
@@ -229,6 +354,57 @@ function ProfileEditor({
   );
 }
 
+function ProfileDetails({
+  profile,
+  isOwn,
+}: {
+  readonly profile: ExtendedProfile;
+  readonly isOwn: boolean;
+}) {
+  const visible = (key: ExtendedProfileFieldKey): boolean => {
+    if (isOwn) {
+      return true;
+    }
+    const audience = profile.privacy_settings?.[key] ?? 'public';
+    return audience === 'public' || audience === 'followers' || audience === 'friends';
+  };
+  return (
+    <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+      {EXTENDED_PROFILE_FIELDS.map((field) => {
+        const raw = profile[field.key];
+        const value = Array.isArray(raw) ? raw.join(', ') : raw;
+        if (!value || !visible(field.key)) {
+          return null;
+        }
+        return (
+          <div key={field.key} className="flex gap-2">
+            <dt className="text-slate-500 dark:text-slate-400">{field.label}:</dt>
+            <dd className="text-slate-800 dark:text-slate-200">{value}</dd>
+          </div>
+        );
+      })}
+      {profile.social_links &&
+        Object.entries(profile.social_links).map(([platform, url]) =>
+          url ? (
+            <div key={platform} className="flex gap-2">
+              <dt className="text-slate-500 capitalize dark:text-slate-400">{platform}:</dt>
+              <dd>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+                >
+                  {url}
+                </a>
+              </dd>
+            </div>
+          ) : null,
+        )}
+    </dl>
+  );
+}
+
 export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePageProps) {
   const targetId = profileId ?? currentUserId;
   const isOwn = targetId === currentUserId;
@@ -236,10 +412,17 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(
-    initialTab === 'followers' || initialTab === 'following' || (initialTab === 'saved' && isOwn)
+    initialTab === 'followers' ||
+      initialTab === 'following' ||
+      ((initialTab === 'saved' || initialTab === 'archived') && isOwn)
       ? initialTab
       : 'posts',
   );
+  const [verificationRequests, setVerificationRequests] = useState<readonly VerificationRequest[]>(
+    [],
+  );
+  const [proofText, setProofText] = useState('');
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [posts, setPosts] = useState<readonly Post[]>([]);
   const [list, setList] = useState<readonly FollowListUser[]>([]);
@@ -253,7 +436,7 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
     setLoading(true);
     setError(null);
     try {
-      const next = isOwn ? await fetchMyProfile(currentUserId) : await fetchProfileById(targetId);
+      const next = isOwn ? await fetchMyProfile() : await fetchProfileById(targetId);
       setProfile(next);
       if (!next) {
         setError('This profile is unavailable or private.');
@@ -267,13 +450,48 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
 
   useAsyncEffect(async () => {
     setTab(
-      initialTab === 'followers' || initialTab === 'following' || (initialTab === 'saved' && isOwn)
+      initialTab === 'followers' ||
+        initialTab === 'following' ||
+        ((initialTab === 'saved' || initialTab === 'archived') && isOwn)
         ? initialTab
         : 'posts',
     );
     setEditing(false);
     await loadProfile();
   }, [loadProfile, initialTab, isOwn]);
+
+  useEffect(() => {
+    if (!isOwn) {
+      return;
+    }
+    let cancelled = false;
+    fetchMyVerificationRequests(currentUserId)
+      .then((rows) => {
+        if (!cancelled) {
+          setVerificationRequests(rows);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, isOwn]);
+
+  const requestVerification = async (event: FormEvent) => {
+    event.preventDefault();
+    const proof = proofText.trim();
+    if (!proof) {
+      return;
+    }
+    try {
+      await submitVerificationRequest(currentUserId, proof);
+      setProofText('');
+      setVerificationNotice('Verification request submitted.');
+      setVerificationRequests(await fetchMyVerificationRequests(currentUserId));
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    }
+  };
 
   useEffect(() => {
     if (isOwn || !profile) {
@@ -309,6 +527,8 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
         setPosts(await fetchFeed(currentUserId, { authorId: targetId, limit: 30 }));
       } else if (tab === 'saved') {
         setPosts(await fetchBookmarkedPosts(currentUserId));
+      } else if (tab === 'archived') {
+        setPosts(await fetchArchivedPosts(currentUserId));
       } else {
         setList(await fetchFollowList(targetId, tab, 100));
       }
@@ -486,18 +706,17 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
           </div>
 
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+            <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
               {profile.display_name}
-              {profile.verified && (
-                <span
-                  title="Verified account"
-                  aria-label="Verified account"
-                  className="text-electric-blue-500"
-                >
-                  ✓
-                </span>
-              )}
+              {profile.verified && <VerifiedMark />}
+              {profile.is_vip && <VipBadge title={profile.vip_title} />}
             </h1>
+            {(profile.first_name || profile.last_name) && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                {[profile.first_name, profile.last_name].filter(Boolean).join(' ')}
+              </p>
+            )}
+            <ProfileDetails profile={profile} isOwn={isOwn} />
             <p className="text-sm text-slate-500 dark:text-slate-400">
               @{profile.username}
               {profile.is_private ? ' · Private account' : ''}
@@ -543,6 +762,50 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
         />
       )}
 
+      {isOwn && (
+        <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+          <h2 className="text-sm font-semibold tracking-wide uppercase">Verification</h2>
+          {profile.verified ? (
+            <p className="text-sm text-electric-blue-600 dark:text-ice-cyan-400">
+              Your account is verified.
+            </p>
+          ) : (
+            <form onSubmit={(event) => void requestVerification(event)} className="space-y-2">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Request a blue verification mark. Add links or details that prove your identity.
+              </p>
+              <textarea
+                value={proofText}
+                onChange={(event) => setProofText(event.target.value)}
+                rows={2}
+                maxLength={1000}
+                placeholder="Proof links or documents"
+                aria-label="Verification proof"
+                className={inputClass}
+              />
+              <button type="submit" className={btnPrimary}>
+                Request verification
+              </button>
+            </form>
+          )}
+          {verificationNotice && (
+            <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">
+              {verificationNotice}
+            </p>
+          )}
+          {verificationRequests.length > 0 && (
+            <ul className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+              {verificationRequests.map((request) => (
+                <li key={request.id}>
+                  Request · {request.status}
+                  {request.rejection_reason ? ` · ${request.rejection_reason}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       <div
         role="tablist"
         aria-label="Profile content"
@@ -553,7 +816,7 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
             'posts',
             'followers',
             'following',
-            ...(isOwn ? (['saved'] as const) : []),
+            ...(isOwn ? (['saved', 'archived'] as const) : []),
           ] as readonly Tab[]
         ).map((item) => (
           <button
@@ -568,7 +831,7 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
                 : 'border-b-2 border-transparent px-4 py-2 text-sm text-slate-500 capitalize hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
             }
           >
-            {item === 'saved' ? 'Saved' : item}
+            {item === 'saved' ? 'Saved' : item === 'archived' ? 'Archived' : item}
           </button>
         ))}
       </div>
@@ -577,12 +840,14 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
         <p role="status" className="text-sm text-slate-500">
           Loading {tab}…
         </p>
-      ) : tab === 'posts' || tab === 'saved' ? (
+      ) : tab === 'posts' || tab === 'saved' || tab === 'archived' ? (
         posts.length === 0 ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {tab === 'saved'
               ? 'No saved posts yet. Bookmark posts to find them here.'
-              : 'No visible posts yet.'}
+              : tab === 'archived'
+                ? 'No archived posts yet. Archive posts to keep them private.'
+                : 'No visible posts yet.'}
           </p>
         ) : (
           <div className="space-y-4">

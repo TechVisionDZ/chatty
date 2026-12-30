@@ -21,4 +21,16 @@ describe('Chatty branding', () => {
     expect(logos[1]).toHaveAttribute('src', '/brand/chatty-web-mark.png');
     expect(screen.queryByText(/Global Social Network/i)).not.toBeInTheDocument();
   });
+
+  it('exposes Pages in the primary navigation', () => {
+    render(
+      <AppShell>
+        <p>Content</p>
+      </AppShell>,
+    );
+
+    const links = screen.getAllByRole('link', { name: /pages/i });
+    expect(links.length).toBeGreaterThan(0);
+    expect(links[0]).toHaveAttribute('href', '#/pages');
+  });
 });

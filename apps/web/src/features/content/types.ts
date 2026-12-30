@@ -1,5 +1,22 @@
 export type PostVisibility = 'public' | 'followers' | 'private' | 'community';
 
+export const REACTION_TYPES = [
+  { type: 'like', emoji: '👍', label: 'Like' },
+  { type: 'love', emoji: '❤️', label: 'Love' },
+  { type: 'haha', emoji: '😂', label: 'Haha' },
+  { type: 'wow', emoji: '😮', label: 'Wow' },
+  { type: 'sad', emoji: '😢', label: 'Sad' },
+  { type: 'angry', emoji: '😠', label: 'Angry' },
+  { type: 'support', emoji: '🤗', label: 'Support' },
+] as const;
+
+export type ReactionType = (typeof REACTION_TYPES)[number]['type'];
+
+export interface ReactionSummary {
+  readonly type: ReactionType;
+  readonly count: number;
+}
+
 export interface AuthorSummary {
   readonly id: string;
   readonly username: string;
@@ -7,6 +24,8 @@ export interface AuthorSummary {
   readonly avatar_url: string | null;
   readonly verified: boolean;
   readonly is_private: boolean;
+  readonly is_vip?: boolean;
+  readonly vip_title?: string | null;
 }
 
 export interface PostMedia {
@@ -54,6 +73,11 @@ export interface Post {
   readonly updated_at: string;
   readonly edited_at: string | null;
   readonly is_hidden: boolean;
+  readonly is_archived: boolean;
+  readonly is_anonymous: boolean;
+  readonly shares_count: number;
+  readonly reactions: readonly ReactionSummary[];
+  readonly myReaction: ReactionType | null;
   readonly author: AuthorSummary;
   readonly media: readonly PostMedia[];
   readonly poll: readonly PollOption[];
@@ -97,6 +121,7 @@ export interface CreatePostInput {
   readonly linkTitle: string | null;
   readonly linkDescription: string | null;
   readonly linkImage: string | null;
+  readonly isAnonymous: boolean;
 }
 
 export const EMPTY_POST_INPUT: CreatePostInput = {
@@ -112,6 +137,7 @@ export const EMPTY_POST_INPUT: CreatePostInput = {
   linkTitle: null,
   linkDescription: null,
   linkImage: null,
+  isAnonymous: false,
 };
 
 export interface FollowListUser {

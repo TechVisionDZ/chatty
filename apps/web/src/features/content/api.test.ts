@@ -78,6 +78,7 @@ describe('content API', () => {
       p_link_title: null,
       p_link_description: null,
       p_link_image: null,
+      p_is_anonymous: false,
     });
   });
 

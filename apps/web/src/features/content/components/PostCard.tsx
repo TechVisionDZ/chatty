@@ -1,17 +1,30 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
 import { Modal } from '@/components/ui/Modal';
 import { alertClass, btnPrimary, btnSecondary, inputClass } from '@/components/ui/styles';
+import { listMyCommunities, type CommunitySummary } from '@/features/communities/api';
 import {
   createPost,
   deletePost,
+  recordPostShare,
   setBookmark,
-  setPostLike,
+  setPostArchived,
+  setPostHidden,
+  revealAnonymousAuthor,
+  setPostReaction,
   updatePostContent,
   votePoll,
 } from '@/features/content/api';
-import { EMPTY_POST_INPUT, type Post } from '@/features/content/types';
+import {
+  EMPTY_POST_INPUT,
+  REACTION_TYPES,
+  type Post,
+  type ReactionType,
+} from '@/features/content/types';
+import { fetchMyPages, type PageRecord } from '@/features/pages/api';
+import { fetchMyRoles } from '@/features/profile/api';
 import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/moderation/api';
 import { errorMessage, formatCount, formatRelativeTime } from '@/lib/format';
 import { navigate } from '@/lib/router';
@@ -32,8 +45,28 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
   const [reportReason, setReportReason] = useState<ReportReason>('spam');
   const [reportDetails, setReportDetails] = useState('');
   const [reportNotice, setReportNotice] = useState<string | null>(null);
+  const [reactionOpen, setReactionOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const [myPages, setMyPages] = useState<readonly PageRecord[]>([]);
+  const [myCommunities, setMyCommunities] = useState<readonly CommunitySummary[]>([]);
+  const [sharePageId, setSharePageId] = useState('');
+  const [shareCommunityId, setShareCommunityId] = useState('');
 
   const isOwn = post.author_id === currentUserId;
+  const [canModerate, setCanModerate] = useState(false);
+  const [revealedAuthor, setRevealedAuthor] = useState<{
+    author_id: string;
+    username: string;
+    display_name: string;
+    avatar_url: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    fetchMyRoles(currentUserId)
+      .then((roles) => setCanModerate(roles.isModerator))
+      .catch(() => undefined);
+  }, [currentUserId]);
 
   const run = async (label: string, action: () => Promise<void>) => {
     setBusy(label);
@@ -48,7 +81,75 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
     }
   };
 
-  const handleLike = () => run('like', () => setPostLike(post.id, currentUserId, !post.liked));
+  const react = (type: ReactionType) => {
+    const next = post.myReaction === type ? null : type;
+    void run('reaction', () => setPostReaction(post.id, currentUserId, next));
+    setReactionOpen(false);
+  };
+
+  const openShare = () => {
+    setShareOpen(true);
+    setShareNotice(null);
+    void Promise.all([
+      fetchMyPages(currentUserId).catch(() => [] as PageRecord[]),
+      listMyCommunities(currentUserId).catch(() => [] as CommunitySummary[]),
+    ]).then(([pages, communities]) => {
+      setMyPages(pages);
+      setMyCommunities(communities);
+      setSharePageId(pages[0]?.id ?? '');
+      setShareCommunityId(communities[0]?.id ?? '');
+    });
+  };
+
+  const shareToFeed = () => {
+    void run('share', async () => {
+      await createPost({ ...EMPTY_POST_INPUT, visibility: 'public', quotedPostId: post.id });
+      await recordPostShare(post.id, currentUserId, 'feed', null);
+      setShareNotice('Shared to your feed.');
+    });
+  };
+
+  const shareToCommunity = () => {
+    if (!shareCommunityId) {
+      return;
+    }
+    void run('share', async () => {
+      await createPost({
+        ...EMPTY_POST_INPUT,
+        visibility: 'community',
+        communityId: shareCommunityId,
+        quotedPostId: post.id,
+      });
+      await recordPostShare(post.id, currentUserId, 'community', shareCommunityId);
+      setShareNotice('Shared to the community.');
+    });
+  };
+
+  const shareToPage = () => {
+    if (!sharePageId) {
+      return;
+    }
+    void run('share', async () => {
+      await recordPostShare(post.id, currentUserId, 'page', sharePageId);
+      setShareNotice('Shared to the page.');
+    });
+  };
+
+  const copyShareLink = async () => {
+    const url = `${window.location.origin}${window.location.pathname}#/post/${post.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      await recordPostShare(post.id, currentUserId, 'link', null);
+      setShareNotice('Link copied.');
+    } catch {
+      setShareNotice(url);
+    }
+  };
+
+  const handleHide = () => void run('hide', () => setPostHidden(post.id, true));
+  const handleArchive = () => void run('archive', () => setPostArchived(post.id, true));
+  const handleRestore = () => void run('restore', () => setPostArchived(post.id, false));
+
   const handleBookmark = () =>
     run('bookmark', () => setBookmark(post.id, currentUserId, !post.bookmarked));
 
@@ -103,38 +204,70 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
 
   const totalVotes = post.poll.reduce((sum, option) => sum + option.votes_count, 0);
 
+  const isAnonymous = post.is_anonymous;
+
   return (
     <article className="space-y-3">
       <header className="flex items-start gap-3">
-        <button
-          type="button"
-          onClick={() => navigate(`u/${post.author.id}`)}
-          aria-label={`View @${post.author.username}'s profile`}
-          className="rounded-full"
-        >
-          <Avatar name={post.author.display_name} url={post.author.avatar_url} size="sm" />
-        </button>
+        {isAnonymous ? (
+          <span
+            aria-label="Anonymous member"
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-200 text-base dark:bg-slate-700"
+          >
+            🕶️
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate(`u/${post.author.id}`)}
+            aria-label={`View @${post.author.username}'s profile`}
+            className="rounded-full"
+          >
+            <Avatar name={post.author.display_name} url={post.author.avatar_url} size="sm" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
-            <button
-              type="button"
-              onClick={() => navigate(`u/${post.author.id}`)}
-              className="truncate font-semibold text-slate-900 hover:underline dark:text-white"
-            >
-              {post.author.display_name}
-            </button>
-            {post.author.verified && (
-              <span
-                title="Verified account"
-                aria-label="Verified account"
-                className="text-electric-blue-500"
-              >
-                ✓
-              </span>
+            {isAnonymous ? (
+              <>
+                <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
+                  Anonymous member
+                </span>
+                {canModerate && !revealedAuthor && (
+                  <button
+                    type="button"
+                    className="text-xs text-electric-blue-600 hover:underline"
+                    onClick={() =>
+                      void revealAnonymousAuthor(post.id)
+                        .then((author) => setRevealedAuthor(author))
+                        .catch((cause) => setError(errorMessage(cause)))
+                    }
+                  >
+                    Reveal author
+                  </button>
+                )}
+                {revealedAuthor && (
+                  <span className="text-xs text-slate-500">
+                    ({revealedAuthor.display_name} @{revealedAuthor.username})
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate(`u/${post.author.id}`)}
+                  className="truncate font-semibold text-slate-900 hover:underline dark:text-white"
+                >
+                  {post.author.display_name}
+                </button>
+                {post.author.verified && <VerifiedMark />}
+                {post.author.is_vip && <VipBadge title={post.author.vip_title} />}
+                <span className="truncate text-slate-500 dark:text-slate-400">
+                  @{post.author.username}
+                </span>
+              </>
             )}
-            <span className="truncate text-slate-500 dark:text-slate-400">
-              @{post.author.username}
-            </span>
             <span aria-hidden="true" className="text-slate-400">
               ·
             </span>
@@ -164,18 +297,47 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
           )}
         </div>
         {isOwn && !editing && (
-          <div className="flex shrink-0 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setEditText(post.content);
-                setEditing(true);
-              }}
-              disabled={Boolean(busy) || post.repost_of !== null}
-              className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
-            >
-              Edit
-            </button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            {post.is_archived ? (
+              <button
+                type="button"
+                onClick={() => void handleRestore()}
+                disabled={Boolean(busy)}
+                className="rounded-lg px-2 py-1 text-xs text-electric-blue-600 hover:bg-electric-blue-500/10 disabled:opacity-40"
+              >
+                Restore
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditText(post.content);
+                    setEditing(true);
+                  }}
+                  disabled={Boolean(busy) || post.repost_of !== null}
+                  className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleHide()}
+                  disabled={Boolean(busy)}
+                  className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
+                >
+                  Hide
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleArchive()}
+                  disabled={Boolean(busy)}
+                  className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
+                >
+                  Archive
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleDelete}
@@ -196,6 +358,14 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
       {reportNotice && (
         <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300">
           {reportNotice}
+        </div>
+      )}
+      {shareNotice && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
+          {shareNotice}
         </div>
       )}
 
@@ -340,21 +510,66 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
         </div>
       )}
 
-      <footer className="flex flex-wrap items-center gap-1 border-t border-slate-200/70 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        <button
-          type="button"
-          onClick={() => void handleLike()}
-          disabled={busy !== null}
-          aria-pressed={post.liked}
-          aria-label={post.liked ? 'Unlike post' : 'Like post'}
-          className={
-            post.liked
-              ? 'rounded-lg px-2.5 py-1.5 font-medium text-pink-600 hover:bg-pink-500/10 dark:text-pink-400'
-              : 'rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
-          }
-        >
-          {post.liked ? '♥' : '♡'} {formatCount(post.likes_count)}
-        </button>
+      <footer className="relative flex flex-wrap items-center gap-1 border-t border-slate-200/70 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setReactionOpen((value) => !value)}
+            disabled={busy !== null}
+            aria-expanded={reactionOpen}
+            aria-label="React to post"
+            className={
+              post.myReaction
+                ? 'rounded-lg px-2.5 py-1.5 font-medium text-electric-blue-600 hover:bg-electric-blue-500/10 dark:text-ice-cyan-400'
+                : 'rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }
+          >
+            {post.myReaction
+              ? REACTION_TYPES.find((item) => item.type === post.myReaction)?.emoji
+              : '😊'}{' '}
+            React
+          </button>
+          {reactionOpen && (
+            <div
+              role="menu"
+              aria-label="Reaction picker"
+              className="absolute bottom-full left-0 z-20 mb-1 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+            >
+              {REACTION_TYPES.map((item) => (
+                <button
+                  key={item.type}
+                  type="button"
+                  role="menuitem"
+                  title={item.label}
+                  aria-label={`React with ${item.label}`}
+                  aria-pressed={post.myReaction === item.type}
+                  onClick={() => react(item.type)}
+                  className={
+                    post.myReaction === item.type
+                      ? 'rounded-lg bg-electric-blue-500/15 p-1.5 text-base'
+                      : 'rounded-lg p-1.5 text-base hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }
+                >
+                  {item.emoji}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {post.reactions.map((reaction) => {
+          const meta = REACTION_TYPES.find((item) => item.type === reaction.type);
+          return (
+            <button
+              key={reaction.type}
+              type="button"
+              onClick={() => react(reaction.type)}
+              aria-label={`${meta?.label ?? reaction.type}: ${reaction.count}`}
+              className="rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              {meta?.emoji} {formatCount(reaction.count)}
+            </button>
+          );
+        })}
         <button
           type="button"
           onClick={() => navigate(`post/${post.id}`)}
@@ -382,6 +597,16 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
             className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             ❝ Quote
+          </button>
+        )}
+        {!post.repost_of && (
+          <button
+            type="button"
+            onClick={openShare}
+            aria-label="Share post"
+            className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            📤 Share {post.shares_count > 0 ? formatCount(post.shares_count) : ''}
           </button>
         )}
         <button
@@ -417,6 +642,70 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
           </button>
         )}
       </footer>
+
+      <Modal open={shareOpen} title="Share post" onClose={() => setShareOpen(false)}>
+        <div className="space-y-3 text-sm">
+          <button
+            type="button"
+            onClick={shareToFeed}
+            disabled={busy !== null}
+            className={btnSecondary}
+          >
+            Share to my feed
+          </button>
+          {myCommunities.length > 0 && (
+            <div className="flex gap-2">
+              <select
+                value={shareCommunityId}
+                onChange={(event) => setShareCommunityId(event.target.value)}
+                aria-label="Community to share to"
+                className={inputClass}
+              >
+                {myCommunities.map((community) => (
+                  <option key={community.id} value={community.id}>
+                    {community.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={shareToCommunity}
+                disabled={busy !== null}
+                className={btnSecondary}
+              >
+                Share
+              </button>
+            </div>
+          )}
+          {myPages.length > 0 && (
+            <div className="flex gap-2">
+              <select
+                value={sharePageId}
+                onChange={(event) => setSharePageId(event.target.value)}
+                aria-label="Page to share to"
+                className={inputClass}
+              >
+                {myPages.map((page) => (
+                  <option key={page.id} value={page.id}>
+                    {page.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={shareToPage}
+                disabled={busy !== null}
+                className={btnSecondary}
+              >
+                Share
+              </button>
+            </div>
+          )}
+          <button type="button" onClick={() => void copyShareLink()} className={btnSecondary}>
+            Copy link
+          </button>
+        </div>
+      </Modal>
 
       <Modal open={reportOpen} title="Report post" onClose={() => setReportOpen(false)}>
         <form onSubmit={(event) => void handleReport(event)} className="space-y-3">

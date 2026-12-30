@@ -44,7 +44,7 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
 
   useAsyncEffect(async () => {
     await refresh();
-    const me = await fetchMyProfile(currentUserId).catch(() => null);
+    const me = await fetchMyProfile().catch(() => null);
     if (me) {
       setProfile(me);
     }

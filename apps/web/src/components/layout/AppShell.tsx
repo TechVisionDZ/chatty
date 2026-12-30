@@ -25,6 +25,7 @@ const BASE_NAV: readonly NavItem[] = [
   { path: 'feed', label: 'Home', icon: '🏠', match: ['feed', ''] },
   { path: 'explore', label: 'Explore', icon: '🔍', match: ['explore'] },
   { path: 'communities', label: 'Communities', icon: '👥', match: ['communities', 'c'] },
+  { path: 'pages', label: 'Pages', icon: '📄', match: ['pages', 'p'] },
   { path: 'messages', label: 'Messages', icon: '✉️', match: ['messages'] },
   { path: 'notifications', label: 'Notifications', icon: '🔔', match: ['notifications'] },
   { path: 'settings', label: 'Settings', icon: '⚙️', match: ['settings'] },

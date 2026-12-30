@@ -63,7 +63,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       setBlocked(nextBlocked);
       setMuted(nextMuted);
       setError(null);
-      const me = await fetchMyProfile(currentUserId);
+      const me = await fetchMyProfile();
       if (me.deactivated_at) {
         setDeactivated(true);
       }

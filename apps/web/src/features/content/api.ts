@@ -10,6 +10,8 @@ import type {
   Post,
   PostMedia,
   PostVisibility,
+  ReactionSummary,
+  ReactionType,
   TrendingTag,
 } from './types';
 
@@ -43,6 +45,9 @@ interface PostRow {
   readonly updated_at: string;
   readonly edited_at: string | null;
   readonly is_hidden: boolean;
+  readonly is_archived?: boolean;
+  readonly is_anonymous?: boolean;
+  readonly shares_count?: number;
 }
 
 interface ProfileRow {
@@ -52,6 +57,8 @@ interface ProfileRow {
   readonly avatar_url: string | null;
   readonly verified: boolean;
   readonly is_private: boolean;
+  readonly is_vip?: boolean;
+  readonly vip_title?: string | null;
 }
 
 interface CommentRow {
@@ -97,6 +104,8 @@ function toAuthor(row: ProfileRow | undefined, id: string): AuthorSummary {
     avatar_url: row.avatar_url,
     verified: Boolean(row.verified),
     is_private: Boolean(row.is_private),
+    is_vip: Boolean(row.is_vip),
+    vip_title: row.vip_title ?? null,
   };
 }
 
@@ -107,17 +116,30 @@ async function fetchProfileMap(ids: readonly string[]): Promise<Map<string, Prof
   }
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, username, display_name, avatar_url, verified, is_private')
+    .select('id, username, display_name, avatar_url, verified, is_private, is_vip, vip_title')
     .in('id', unique);
   throwIfError(error);
   const rows = (data ?? []) as unknown as ProfileRow[];
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+interface ReactionRow {
+  readonly post_id: string;
+  readonly user_id: string;
+  readonly reaction_type: ReactionType;
+}
+
+interface ShareRow {
+  readonly post_id: string;
+}
+
 interface ViewerState {
+  readonly viewerId: string | null;
   readonly liked: ReadonlySet<string>;
   readonly bookmarked: ReadonlySet<string>;
   readonly voted: ReadonlyMap<string, string>;
+  readonly reactions: ReadonlyMap<string, readonly ReactionRow[]>;
+  readonly shares: ReadonlyMap<string, number>;
 }
 
 async function fetchViewerState(
@@ -128,21 +150,45 @@ async function fetchViewerState(
   const bookmarked = new Set<string>();
   const voted = new Map<string, string>();
   if (!viewerId || postIds.length === 0) {
-    return { liked, bookmarked, voted };
+    return {
+      viewerId,
+      liked,
+      bookmarked,
+      voted,
+      reactions: new Map(),
+      shares: new Map(),
+    };
   }
 
-  const [likesResult, bookmarksResult, votesResult] = await Promise.all([
-    supabase.from('post_likes').select('post_id').eq('user_id', viewerId).in('post_id', postIds),
-    supabase.from('bookmarks').select('post_id').eq('user_id', viewerId).in('post_id', postIds),
-    supabase
-      .from('poll_votes')
-      .select('post_id, option_id')
-      .eq('user_id', viewerId)
-      .in('post_id', postIds),
-  ]);
+  const [likesResult, bookmarksResult, votesResult, reactionsResult, sharesResult] =
+    await Promise.all([
+      supabase.from('post_likes').select('post_id').eq('user_id', viewerId).in('post_id', postIds),
+      supabase.from('bookmarks').select('post_id').eq('user_id', viewerId).in('post_id', postIds),
+      supabase
+        .from('poll_votes')
+        .select('post_id, option_id')
+        .eq('user_id', viewerId)
+        .in('post_id', postIds),
+      supabase
+        .from('post_reactions')
+        .select('post_id, user_id, reaction_type')
+        .in('post_id', postIds),
+      supabase.from('post_shares').select('post_id').in('post_id', postIds),
+    ]);
   throwIfError(likesResult.error);
   throwIfError(bookmarksResult.error);
   throwIfError(votesResult.error);
+  // Reaction and share tables were added by migration 16; keep feeds usable if absent.
+  const reactionsByPost = new Map<string, ReactionRow[]>();
+  for (const row of (reactionsResult.data ?? []) as unknown as ReactionRow[]) {
+    const list = reactionsByPost.get(row.post_id) ?? [];
+    list.push(row);
+    reactionsByPost.set(row.post_id, list);
+  }
+  const sharesByPost = new Map<string, number>();
+  for (const row of (sharesResult.data ?? []) as unknown as ShareRow[]) {
+    sharesByPost.set(row.post_id, (sharesByPost.get(row.post_id) ?? 0) + 1);
+  }
 
   for (const row of (likesResult.data ?? []) as unknown as { post_id: string }[]) {
     liked.add(row.post_id);
@@ -156,7 +202,22 @@ async function fetchViewerState(
   }[]) {
     voted.set(row.post_id, row.option_id);
   }
-  return { liked, bookmarked, voted };
+  return {
+    viewerId,
+    liked,
+    bookmarked,
+    voted,
+    reactions: reactionsByPost,
+    shares: sharesByPost,
+  };
+}
+
+function buildReactionSummary(rows: readonly ReactionRow[]): ReactionSummary[] {
+  const counts = new Map<ReactionType, number>();
+  for (const row of rows) {
+    counts.set(row.reaction_type, (counts.get(row.reaction_type) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([type, count]) => ({ type, count }));
 }
 
 function basePost(
@@ -186,6 +247,13 @@ function basePost(
     updated_at: row.updated_at,
     edited_at: row.edited_at,
     is_hidden: row.is_hidden,
+    is_archived: Boolean(row.is_archived),
+    is_anonymous: Boolean(row.is_anonymous),
+    shares_count: Math.max(row.shares_count ?? 0, viewer.shares.get(row.id) ?? 0),
+    reactions: buildReactionSummary(viewer.reactions.get(row.id) ?? []),
+    myReaction:
+      (viewer.reactions.get(row.id) ?? []).find((item) => item.user_id === viewer.viewerId)
+        ?.reaction_type ?? null,
     author,
     media,
     poll,
@@ -215,10 +283,10 @@ async function hydratePosts(rows: readonly PostRow[], viewerId: string | null): 
 
   let referencedRows: PostRow[] = [];
   if (referencedIds.size > 0) {
-    const { data, error } = await supabase
-      .from('posts')
-      .select('*')
-      .in('id', [...referencedIds]);
+    const { data, error } = await supabase.rpc('get_posts', {
+      p_post_ids: [...referencedIds],
+      p_limit: 100,
+    });
     throwIfError(error);
     referencedRows = (data ?? []) as unknown as PostRow[];
   }
@@ -298,20 +366,14 @@ export interface FeedOptions {
 export async function fetchFeed(viewerId: string, options: FeedOptions = {}): Promise<Post[]> {
   const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
   const offset = Math.max(options.offset ?? 0, 0);
-  let query = supabase
-    .from('posts')
-    .select('*')
-    .eq('is_hidden', false)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(offset, offset + limit - 1);
-  if (options.communityId) {
-    query = query.eq('community_id', options.communityId);
-  }
-  if (options.authorId) {
-    query = query.eq('author_id', options.authorId);
-  }
-  const { data, error } = await query;
+  const { data, error } = await supabase.rpc('get_posts', {
+    p_limit: limit,
+    p_offset: offset,
+    p_community_id: options.communityId ?? null,
+    p_author_id: options.authorId ?? null,
+    p_archived: false,
+    p_include_hidden: false,
+  });
   throwIfError(error);
   return hydratePosts((data ?? []) as unknown as PostRow[], viewerId);
 }
@@ -328,7 +390,7 @@ export async function fetchBookmarkedPosts(viewerId: string): Promise<Post[]> {
   if (ids.length === 0) {
     return [];
   }
-  const { data: posts, error: postsError } = await supabase.from('posts').select('*').in('id', ids);
+  const { data: posts, error: postsError } = await supabase.rpc('get_posts', { p_post_ids: ids, p_limit: 100 });
   throwIfError(postsError);
   const rows = (posts ?? []) as unknown as PostRow[];
   const hydrated = await hydratePosts(rows, viewerId);
@@ -340,12 +402,13 @@ export async function fetchBookmarkedPosts(viewerId: string): Promise<Post[]> {
 }
 
 export async function fetchPost(postId: string, viewerId: string | null): Promise<Post | null> {
-  const { data, error } = await supabase.from('posts').select('*').eq('id', postId).maybeSingle();
+  const { data, error } = await supabase.rpc('get_posts', { p_post_id: postId, p_limit: 1 });
   throwIfError(error);
-  if (!data) {
+  const rows = (data ?? []) as unknown as PostRow[];
+  if (rows.length === 0) {
     return null;
   }
-  const hydrated = await hydratePosts([data as unknown as PostRow], viewerId);
+  const hydrated = await hydratePosts(rows, viewerId);
   return hydrated[0] ?? null;
 }
 
@@ -406,6 +469,7 @@ export async function createPost(input: CreatePostInput): Promise<string> {
     p_link_title: input.linkTitle,
     p_link_description: input.linkDescription,
     p_link_image: input.linkImage,
+    p_is_anonymous: Boolean(input.isAnonymous && input.communityId),
   });
   throwIfError(error);
   if (typeof data !== 'string' || !data) {
@@ -415,12 +479,58 @@ export async function createPost(input: CreatePostInput): Promise<string> {
 }
 
 export async function updatePostContent(postId: string, content: string): Promise<void> {
-  const { error } = await supabase.from('posts').update({ content }).eq('id', postId);
+  const { error } = await supabase.rpc('update_post_content', { p_post_id: postId, p_content: content });
   throwIfError(error);
 }
 
 export async function deletePost(postId: string): Promise<void> {
-  const { error } = await supabase.from('posts').delete().eq('id', postId);
+  const { error } = await supabase.rpc('delete_post', { p_post_id: postId });
+  throwIfError(error);
+}
+
+export async function setPostHidden(postId: string, hidden: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_post_hidden', { p_post_id: postId, p_hidden: hidden });
+  throwIfError(error);
+}
+
+export async function setPostArchived(postId: string, archived: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_post_archived', { p_post_id: postId, p_archived: archived });
+  throwIfError(error);
+}
+
+export async function fetchArchivedPosts(viewerId: string): Promise<Post[]> {
+  const { data, error } = await supabase.rpc('get_posts', {
+    p_author_id: viewerId,
+    p_archived: true,
+    p_limit: 100,
+  });
+  throwIfError(error);
+  return hydratePosts((data ?? []) as unknown as PostRow[], viewerId);
+}
+
+export async function setPostReaction(
+  postId: string,
+  _userId: string,
+  reaction: ReactionType | null,
+): Promise<void> {
+  const { error } = await supabase.rpc('set_post_reaction', {
+    p_post_id: postId,
+    p_reaction_type: reaction,
+  });
+  throwIfError(error);
+}
+
+export async function recordPostShare(
+  postId: string,
+  _userId: string,
+  targetType: 'feed' | 'community' | 'page' | 'link',
+  targetId: string | null,
+): Promise<void> {
+  const { error } = await supabase.rpc('share_post', {
+    p_post_id: postId,
+    p_target_type: targetType,
+    p_target_id: targetId,
+  });
   throwIfError(error);
 }
 
@@ -458,6 +568,23 @@ export async function setBookmark(
     .eq('post_id', postId)
     .eq('user_id', userId);
   throwIfError(error);
+}
+
+export async function revealAnonymousAuthor(postId: string): Promise<{
+  author_id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+} | null> {
+  const { data, error } = await supabase.rpc('reveal_anonymous_author', { p_post_id: postId });
+  throwIfError(error);
+  const row = Array.isArray(data) ? data[0] : data;
+  return (row as {
+    author_id: string;
+    username: string;
+    display_name: string;
+    avatar_url: string | null;
+  } | null) ?? null;
 }
 
 export async function votePoll(optionId: string): Promise<void> {

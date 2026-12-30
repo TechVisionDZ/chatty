@@ -27,7 +27,7 @@ import {
   type ModerationReport,
   type ReportResolution,
 } from '@/features/moderation/api';
-import { fetchMyRoles } from '@/features/profile/api';
+import { fetchMyRoles, listVerificationRequests, reviewVerificationRequest, type VerificationRequestRow } from '@/features/profile/api';
 import { errorMessage, formatRelativeTime } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
@@ -36,7 +36,7 @@ interface AdminPageProps {
   readonly currentUserId: string;
 }
 
-type AdminTab = 'overview' | 'reports' | 'users' | 'actions' | 'audit' | 'settings';
+type AdminTab = 'overview' | 'reports' | 'users' | 'actions' | 'audit' | 'settings' | 'verification';
 
 const SETTING_KEYS = [
   { key: 'platform.name', label: 'Platform name', type: 'string' },
@@ -64,6 +64,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
   const [userQuery, setUserQuery] = useState('');
   const [actions, setActions] = useState<readonly ModerationActionRow[]>([]);
   const [audit, setAudit] = useState<readonly AuditLogRow[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<readonly VerificationRequestRow[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [resolving, setResolving] = useState<ModerationReport | null>(null);
   const [resolution, setResolution] = useState<ReportResolution>('content_removed');
@@ -98,6 +99,8 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
         setUsers(await adminListUsers(userQuery, 50));
       } else if (tab === 'actions') {
         setActions(await adminListModerationActions(50));
+      } else if (tab === 'verification') {
+        setVerificationRequests(await listVerificationRequests('pending', 100));
       } else if (tab === 'audit' && roles.isAdmin) {
         setAudit(await adminListAuditLogs(100));
       } else if (tab === 'settings' && roles.isAdmin) {
@@ -170,6 +173,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
     { id: 'users', label: 'Users & roles', adminOnly: true },
     { id: 'actions', label: 'Moderation log', adminOnly: false },
     { id: 'audit', label: 'Audit log', adminOnly: true },
+    { id: 'verification', label: 'Verification', adminOnly: false },
     { id: 'settings', label: 'Settings', adminOnly: true },
   ];
 
@@ -222,6 +226,16 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
         target.is_suspended ? suspendReason || null : suspendReason || 'Suspended by moderator',
       );
       setSuspendReason('');
+    });
+  };
+
+  const reviewVerification = async (request: VerificationRequestRow, approve: boolean) => {
+    await run(approve ? 'Verification approved.' : 'Verification rejected.', async () => {
+      await reviewVerificationRequest(
+        request.id,
+        approve,
+        approve ? undefined : window.prompt('Reason for rejection') ?? 'Not approved',
+      );
     });
   };
 
@@ -627,6 +641,47 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
               <span className="font-mono text-xs text-slate-500">{entry.entity_id ?? '—'}</span>
               {entry.actor_username ? ` by @${entry.actor_username}` : ''} ·{' '}
               {formatRelativeTime(entry.created_at)}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {tab === 'verification' && (
+        <ul className="space-y-1.5 text-sm">
+          {verificationRequests.length === 0 && (
+            <p className="text-sm text-slate-500">No pending verification requests.</p>
+          )}
+          {verificationRequests.map((request) => (
+            <li
+              key={request.id}
+              className="space-y-2 rounded-lg border border-slate-200/70 bg-white/70 p-3 dark:border-slate-800/70 dark:bg-slate-900/50"
+            >
+              <div>
+                <span className="font-medium">{request.target_name ?? request.display_name}</span>{' '}
+                <span className="rounded-full border border-slate-300 px-2 py-0.5 text-[10px] uppercase dark:border-slate-700">
+                  {request.target_type}
+                </span>{' '}
+                by @{request.username} · {formatRelativeTime(request.created_at)}
+              </div>
+              <p className="whitespace-pre-wrap text-xs text-slate-500">{request.proof_documents}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void reviewVerification(request, true)}
+                  className={btnPrimary}
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void reviewVerification(request, false)}
+                  className={btnDanger}
+                >
+                  Reject
+                </button>
+              </div>
             </li>
           ))}
         </ul>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
+import { BrandMark } from '@/components/ui/Brand';
 import { supabase } from '@/lib/supabase';
 
 interface AppShellProps {
@@ -105,18 +106,7 @@ export function AppShell({
             className="flex items-center gap-3"
             aria-label="Chatty home"
           >
-            <span
-              aria-hidden="true"
-              className="grid size-9 place-items-center rounded-xl bg-gradient-to-tr from-electric-blue-600 to-ice-cyan-500 text-sm font-bold text-white shadow-sm"
-            >
-              C
-            </span>
-            <span className="leading-tight">
-              <span className="block text-sm font-semibold tracking-tight">Chatty</span>
-              <span className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
-                Global Social Network
-              </span>
-            </span>
+            <BrandMark className="h-11 w-auto drop-shadow-sm sm:h-12" />
           </a>
 
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
@@ -194,7 +184,10 @@ export function AppShell({
 
       <footer className="border-t border-slate-200/80 py-5 dark:border-slate-800/80">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:text-slate-400">
-          <p>© {new Date().getFullYear()} Chatty — Global Social Network</p>
+          <div className="flex items-center gap-2">
+            <BrandMark markOnly className="h-7 w-7 drop-shadow-sm" />
+            <p>© {new Date().getFullYear()} Chatty</p>
+          </div>
           <div className="flex flex-wrap gap-3">
             <a href="#/legal/terms" className="hover:underline">
               Terms

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BrandMark } from '@/components/ui/Brand';
 import { supabase } from '@/lib/supabase';
 
 export type AuthMode = 'login' | 'register' | 'recovery';
@@ -63,8 +64,8 @@ export const AuthScreen: React.FC = () => {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/20 to-slate-100 p-6 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       <div className="glass-card w-full max-w-md rounded-3xl border border-white/50 p-8 shadow-2xl backdrop-blur-2xl dark:border-slate-800/60">
         <div className="mb-8 text-center">
-          <div className="mb-3 inline-block rounded-2xl bg-electric-blue-500 p-3 text-xl font-bold text-white shadow-lg shadow-electric-blue-500/30">
-            C
+          <div className="mb-4 flex justify-center">
+            <BrandMark className="h-28 w-auto drop-shadow-lg" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {mode === 'login' && 'Welcome back to Chatty'}

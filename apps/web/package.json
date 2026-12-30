@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Global Social Network web client.",
+  "description": "Chatty web client.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

@@ -2,7 +2,7 @@
   "name": "global-social-network",
   "version": "0.1.0",
   "private": true,
-  "description": "Global Social Network — monorepo foundation for the web, Android, and Supabase platforms.",
+  "description": "Chatty — monorepo for the web, Android, and Supabase platforms.",
   "type": "module",
   "workspaces": [
     "apps/web"

@@ -1,3 +1,4 @@
+import { BrandMark } from '@/components/ui/Brand';
 import { StatusBadge, type StatusTone } from '@/components/ui/StatusBadge';
 
 interface ProductItem {
@@ -41,10 +42,11 @@ export function HomePage() {
   return (
     <div className="space-y-10">
       <section className="max-w-2xl space-y-4">
-        <p className="text-sm font-medium text-brand-600 dark:text-brand-500">Chatty</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-          Global Social Network
-        </h1>
+        <BrandMark className="h-24 w-auto drop-shadow-sm" />
+        <p className="text-sm font-medium text-brand-600 dark:text-brand-500">
+          Connect, Share, Build Community
+        </p>
+        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Chatty</h1>
         <p className="text-lg leading-relaxed text-slate-600 dark:text-slate-300">
           A shared social platform built as a modular monolith: one repository, two native-quality
           clients, and a single Supabase backend.

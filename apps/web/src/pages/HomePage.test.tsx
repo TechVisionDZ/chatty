@@ -7,9 +7,12 @@ describe('HomePage', () => {
   it('identifies the product', () => {
     render(<HomePage />);
 
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Global Social Network' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Chatty' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Chatty' })).toHaveAttribute(
+      'src',
+      '/brand/chatty-web-logo.png',
+    );
+    expect(screen.queryByText(/Global Social Network/i)).not.toBeInTheDocument();
   });
 
   it('reports platform components and the remote backend status', () => {

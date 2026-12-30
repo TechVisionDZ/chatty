@@ -2,7 +2,7 @@
 
 ## 1. Shape
 
-Global Social Network is a **modular monolith**:
+Chatty is a **modular monolith**:
 
 - One repository, one backend platform (Supabase), two first-party clients (web and Android).
 - Modules are separated by boundaries in code and by directories in the repository — not by

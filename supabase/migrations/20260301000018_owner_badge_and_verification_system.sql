@@ -75,11 +75,13 @@ WHERE EXISTS (
 ON CONFLICT (owner_id) DO NOTHING;
 
 -- Keep the owner account marked as VIP/verified (yellow badge + blue verified mark).
+SELECT set_config('chatty.internal_profile_write', 'on', true);
 UPDATE chatty.profiles
 SET is_vip = TRUE,
     vip_title = 'المالك الشخصي ل Chatty',
     verified = TRUE
 WHERE id = 'eb77603d-39d4-444f-a013-1ddbacb70312'::uuid;
+SELECT set_config('chatty.internal_profile_write', 'off', true);
 
 -- ----------------------------------------------------------------------------
 -- 1. Owner badge for Pages
@@ -128,7 +130,6 @@ BEGIN
         NEW.owner_id := OLD.owner_id;
         NEW.created_at := OLD.created_at;
         NEW.updated_at := NOW();
-        NEW.is_owner_page := OLD.is_owner_page;
         RETURN NEW;
     END IF;
 

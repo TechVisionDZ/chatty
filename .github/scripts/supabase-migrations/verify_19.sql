@@ -35,4 +35,3 @@ SELECT CASE
            ELSE 'CHATTY_DEPLOY_VERIFY_19_FAILED: ' || failed_checks
        END AS verification
 FROM summary;
-EOF

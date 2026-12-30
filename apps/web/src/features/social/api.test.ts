@@ -98,7 +98,9 @@ describe('social API', () => {
 
     await expect(fetchProfile('user-1')).resolves.toEqual(profile);
     expect(fromMock).toHaveBeenCalledWith('profiles');
-    expect(select).toHaveBeenCalledWith('id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title');
+    expect(select).toHaveBeenCalledWith(
+      'id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title',
+    );
     expect(eq).toHaveBeenCalledWith('id', 'user-1');
   });
 

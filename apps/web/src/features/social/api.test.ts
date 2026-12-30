@@ -91,14 +91,14 @@ describe('social API', () => {
 
   it('fetches a profile by id', async () => {
     const profile = { id: 'user-1', username: 'alice' };
-    const single = vi.fn().mockResolvedValue({ data: profile, error: null });
-    const eq = vi.fn().mockReturnValue({ single });
+    const maybeSingle = vi.fn().mockResolvedValue({ data: profile, error: null });
+    const eq = vi.fn().mockReturnValue({ maybeSingle });
     const select = vi.fn().mockReturnValue({ eq });
     fromMock.mockReturnValue({ select });
 
     await expect(fetchProfile('user-1')).resolves.toEqual(profile);
     expect(fromMock).toHaveBeenCalledWith('profiles');
-    expect(select).toHaveBeenCalledWith('*');
+    expect(select).toHaveBeenCalledWith('id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title');
     expect(eq).toHaveBeenCalledWith('id', 'user-1');
   });
 
@@ -116,8 +116,8 @@ describe('social API', () => {
   });
 
   it('throws when a profile is missing', async () => {
-    const single = vi.fn().mockResolvedValue({ data: null, error: null });
-    const eq = vi.fn().mockReturnValue({ single });
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    const eq = vi.fn().mockReturnValue({ maybeSingle });
     const select = vi.fn().mockReturnValue({ eq });
     fromMock.mockReturnValue({ select });
 

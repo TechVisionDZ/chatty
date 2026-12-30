@@ -234,8 +234,8 @@ export async function fetchMyProfile(): Promise<ExtendedProfile> {
 
 export async function fetchProfileById(userId: string): Promise<ExtendedProfile | null> {
   const { data, error } = await supabase
-    .from('profiles_public')
-    .select('*')
+    .from('profiles')
+    .select('id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title')
     .eq('id', userId)
     .maybeSingle();
   throwIfError(error);
@@ -250,7 +250,7 @@ export async function updateMyProfile(
     .from('profiles')
     .update(patch)
     .eq('id', _userId)
-    .select('*')
+    .select('id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title')
     .single();
   throwIfError(error);
   if (!data) {

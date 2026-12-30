@@ -57,7 +57,7 @@ class UserProfileViewModel(
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         viewModelScope.launch {
             runCatching {
-                val profile = repo.fetchProfile(userId)
+                val profile = if (userId == viewerId) repo.fetchMyProfile() else repo.fetchProfile(userId)
                 val own = userId == viewerId
                 val posts = runCatching { repo.fetchFeed(viewerId, authorId = userId) }.getOrDefault(emptyList())
                 val followStatus = if (own) "none" else runCatching { repo.fetchFollowStatus(viewerId, userId) }.getOrDefault("none")

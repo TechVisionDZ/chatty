@@ -24,7 +24,11 @@ function parseRelationshipStatus(value: unknown): RelationshipStatus {
 }
 
 export async function fetchProfile(userId: string): Promise<UserProfile> {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title')
+    .eq('id', userId)
+    .maybeSingle();
 
   throwIfError(error);
   if (!data) {

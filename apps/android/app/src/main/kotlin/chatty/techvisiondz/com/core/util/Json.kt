@@ -55,13 +55,28 @@ fun parseScalarString(payload: String): String? {
 fun Throwable.userMessage(): String {
     val raw = message?.trim().orEmpty()
     if (raw.isBlank()) return "Something went wrong. Please try again."
+    val lower = raw.lowercase()
+    if (lower.contains("permission denied") || lower.contains("not authorized") ||
+        lower.contains("jwt") || lower.contains("bearer") || lower.contains("token")
+    ) {
+        return "You do not have access to this information."
+    }
     // PostgREST errors often embed a JSON body; extract the message field when present.
     val start = raw.indexOf('{')
     if (start >= 0) {
         val parsed = runCatching { ChattyJson.parseToJsonElement(raw.substring(start)).jsonObject }.getOrNull()
-        parsed?.strOrNull("message")?.let { return it }
+        val extracted = parsed?.strOrNull("message")
+        if (!extracted.isNullOrBlank()) {
+            val extractedLower = extracted.lowercase()
+            if (extractedLower.contains("permission denied") || extractedLower.contains("not authorized") ||
+                extractedLower.contains("jwt") || extractedLower.contains("bearer") || extractedLower.contains("token")
+            ) {
+                return "You do not have access to this information."
+            }
+            return extracted
+        }
     }
-    return raw
+    return "Something went wrong. Please try again."
 }
 
 fun formatCount(count: Int): String =

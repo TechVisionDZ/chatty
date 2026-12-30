@@ -90,7 +90,15 @@ class ChattyRepository {
     // ---------------------------------------------------------------------
 
     suspend fun fetchProfile(userId: String): ProfileDetail? {
-        val rows = select("profiles") { filter { eq("id", userId) }; limit(1) }
+        val result = postgrest.from("chatty", "profiles").select(Columns.raw("id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title")) {
+            filter { eq("id", userId) }
+            limit(1)
+        }
+        return parseJsonArray(result.data).firstOrNull()?.toProfileDetail()
+    }
+
+    suspend fun fetchMyProfile(): ProfileDetail? {
+        val rows = rpcArray("get_my_profile")
         return rows.firstOrNull()?.toProfileDetail()
     }
 

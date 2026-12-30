@@ -104,6 +104,7 @@ fun UserProfileRoute(
         onVote = viewModel::vote,
         onDeletePost = viewModel::deletePost,
         onDismissMessage = viewModel::clearMessage,
+        onRequestVerification = viewModel::requestVerification,
     )
 }
 
@@ -136,11 +137,19 @@ fun UserProfileScreen(
     onVote: (String, Post) -> Unit,
     onDeletePost: (Post) -> Unit,
     onDismissMessage: () -> Unit,
+    onRequestVerification: (String?, String?, String?, String?, List<String>, String?) -> Unit = { _, _, _, _, _, _ -> },
 ) {
+    val profile = state.profile
     var editing by remember { mutableStateOf(false) }
     var reportingUser by remember { mutableStateOf(false) }
+    var showVerification by remember { mutableStateOf(false) }
+    var verificationCategory by remember { mutableStateOf("") }
+    var verificationName by remember { mutableStateOf(profile?.displayName.orEmpty()) }
+    var verificationUsername by remember { mutableStateOf(profile?.username.orEmpty()) }
+    var verificationIdentification by remember { mutableStateOf("") }
+    var verificationEvidence by remember { mutableStateOf("") }
+    var verificationReason by remember { mutableStateOf("") }
     var reportPost by remember { mutableStateOf<Post?>(null) }
-    val profile = state.profile
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = if (state.isOwnProfile) "My profile" else "Profile",
@@ -172,14 +181,54 @@ fun UserProfileScreen(
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(profile.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        if (profile.verified) Text(" ✓", color = MaterialTheme.colorScheme.primary)
+                                        if (profile.isVip) Text(" 🟡", color = MaterialTheme.colorScheme.tertiary)
+                                        else if (profile.verified) Text(" 🔵", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    if (profile.isVip && !profile.vipTitle.isNullOrBlank()) {
+                                        Text(profile.vipTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                                     }
                                     Text("@${profile.username}", color = MaterialTheme.colorScheme.primary)
                                     if (profile.isPrivate) Text("Private account", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
+                            if (showVerification) {
+                                AlertDialog(
+                                    onDismissRequest = { showVerification = false },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            onRequestVerification(
+                                                verificationCategory.ifBlank { null },
+                                                verificationName.ifBlank { null },
+                                                verificationUsername.ifBlank { null },
+                                                verificationIdentification.ifBlank { null },
+                                                verificationEvidence.lines().map { it.trim() }.filter { it.isNotBlank() },
+                                                verificationReason.ifBlank { null },
+                                            )
+                                            showVerification = false
+                                        }) { Text("Submit") }
+                                    },
+                                    dismissButton = { TextButton(onClick = { showVerification = false }) { Text("Cancel") } },
+                                    title = { Text("Request verification") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(value = verificationCategory, onValueChange = { verificationCategory = it }, label = { Text("Category") })
+                                            OutlinedTextField(value = verificationName, onValueChange = { verificationName = it }, label = { Text("Official name") })
+                                            OutlinedTextField(value = verificationUsername, onValueChange = { verificationUsername = it }, label = { Text("Username") })
+                                            OutlinedTextField(value = verificationIdentification, onValueChange = { verificationIdentification = it }, label = { Text("Identification") })
+                                            OutlinedTextField(value = verificationEvidence, onValueChange = { verificationEvidence = it }, label = { Text("Evidence URLs (one per line)") })
+                                            OutlinedTextField(value = verificationReason, onValueChange = { verificationReason = it }, label = { Text("Reason") })
+                                        }
+                                    },
+                                )
+                            }
                             profile.bio?.takeIf { it.isNotBlank() }?.let { Text(it) }
                             profile.website?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                            if (state.isOwnProfile && !profile.verified && !profile.isVip) {
+                                OutlinedButton(onClick = { showVerification = true }) { Text("Request verification") }
+                                state.verificationRequests.forEach { request ->
+                                    Text("Verification: ${request.status}${request.rejectionReason?.let { " - $it" } ?: ""}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             profile.location?.takeIf { it.isNotBlank() && (profile.locationVisible || state.isOwnProfile) }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }

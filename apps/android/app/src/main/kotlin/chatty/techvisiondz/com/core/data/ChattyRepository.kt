@@ -51,6 +51,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.UUID
@@ -1443,6 +1444,8 @@ class ChattyRepository {
             locationVisible = bool("location_visible"),
             isPrivate = bool("is_private"),
             verified = bool("verified"),
+            isVip = bool("is_vip"),
+            vipTitle = strOrNull("vip_title"),
             followersCount = int("followers_count"),
             followingCount = int("following_count"),
             createdAt = str("created_at"),
@@ -1461,4 +1464,60 @@ class ChattyRepository {
             ownerId = str("owner_id"),
             isMember = bool("is_member"),
         )
+
+    // ---------------------------------------------------------------------
+    // Verification
+    // ---------------------------------------------------------------------
+
+    suspend fun submitVerificationRequest(
+        targetType: String,
+        targetId: String,
+        proofDocuments: String = "",
+        category: String? = null,
+        officialName: String? = null,
+        accountUsername: String? = null,
+        identificationInfo: String? = null,
+        evidence: List<String> = emptyList(),
+        reason: String? = null,
+    ): String? {
+        val params = buildJsonObject {
+            put("p_target_type", targetType)
+            put("p_target_id", targetId)
+            put("p_proof_documents", proofDocuments)
+            if (category != null) put("p_category", category)
+            if (officialName != null) put("p_official_name", officialName)
+            if (accountUsername != null) put("p_account_username", accountUsername)
+            if (identificationInfo != null) put("p_identification_info", identificationInfo)
+            put("p_evidence", buildJsonArray { evidence.forEach { add(JsonPrimitive(it)) } })
+            if (reason != null) put("p_reason", reason)
+        }
+        return rpcScalar("submit_verification_request", params)
+    }
+
+    suspend fun fetchMyVerificationRequests(
+        userId: String,
+        targetType: String = "profile",
+        targetId: String = userId,
+    ): List<JsonObject> {
+        return select("verification_requests") {
+            filter { eq("user_id", userId) }
+        }.filter { it.strOrNull("target_type") == targetType && it.strOrNull("target_id") == targetId }
+    }
+
+    suspend fun listVerificationRequests(status: String = "pending", limit: Int = 100): List<JsonObject> =
+        rpcArray("list_verification_requests", buildJsonObject {
+            put("p_status", status)
+            put("p_limit", limit)
+        })
+
+    suspend fun reviewVerificationRequest(requestId: String, approve: Boolean, rejectionReason: String? = null): Boolean {
+        val params = buildJsonObject {
+            put("p_request_id", requestId)
+            put("p_approve", approve)
+            if (rejectionReason != null) put("p_rejection_reason", rejectionReason)
+        }
+        rpc("review_verification_request", params)
+        return true
+    }
+
 }

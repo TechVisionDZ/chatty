@@ -7,6 +7,7 @@ import chatty.techvisiondz.com.core.model.FollowListUser
 import chatty.techvisiondz.com.core.model.FollowRequest
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.ProfileDetail
+import chatty.techvisiondz.com.core.model.VerificationApplication
 import chatty.techvisiondz.com.core.ui.extensionForMime
 import chatty.techvisiondz.com.core.util.userMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,6 +15,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /** UI state for the User Profile screen. */
 data class UserProfileUiState(
@@ -27,6 +32,7 @@ data class UserProfileUiState(
     val mutedByMe: Boolean = false,
     val isOwnProfile: Boolean = false,
     val isModerator: Boolean = false,
+    val verificationRequests: List<VerificationApplication> = emptyList(),
     val tab: String = "posts",
     val isLoading: Boolean = false,
     val isActionBusy: Boolean = false,
@@ -59,7 +65,8 @@ class UserProfileViewModel(
                 val muted = if (own) false else runCatching { repo.isMutedByMe(viewerId, userId) }.getOrDefault(false)
                 val requests = if (own) runCatching { repo.incomingFollowRequests(50) }.getOrDefault(emptyList()) else emptyList()
                 val roles = if (own) runCatching { repo.fetchMyRoles(viewerId) }.getOrDefault(emptySet()) else emptySet()
-                ProfileBundle(profile, posts, followStatus, blocked, muted, requests, roles)
+                val verificationRequests = if (own) { runCatching { repo.fetchMyVerificationRequests(userId, "profile", userId).map { it.toVerificationApplication() } }.getOrDefault(emptyList()) } else { emptyList<VerificationApplication>() }
+                ProfileBundle(profile, posts, followStatus, blocked, muted, requests, roles, verificationRequests)
             }.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
@@ -69,6 +76,7 @@ class UserProfileViewModel(
                         blockedByMe = bundle.blocked,
                         mutedByMe = bundle.muted,
                         followRequests = bundle.requests,
+                        verificationRequests = bundle.verificationRequests,
                         isModerator = bundle.roles.contains("moderator") || bundle.roles.contains("admin"),
                         isLoading = false,
                         errorMessage = null,
@@ -88,6 +96,7 @@ class UserProfileViewModel(
         val muted: Boolean,
         val requests: List<FollowRequest>,
         val roles: Set<String>,
+        val verificationRequests: List<VerificationApplication>,
     )
 
     fun selectTab(tab: String) {
@@ -170,6 +179,29 @@ class UserProfileViewModel(
     fun report(reason: String, details: String) = act {
         repo.reportContent("user", userId, reason, details)
         _uiState.update { it.copy(message = "Report submitted.") }
+    }
+
+    fun requestVerification(
+        category: String?,
+        officialName: String?,
+        accountUsername: String?,
+        identificationInfo: String?,
+        evidence: List<String>,
+        reason: String?,
+    ) = act {
+        repo.submitVerificationRequest(
+            targetType = "profile",
+            targetId = userId,
+            proofDocuments = evidence.joinToString("\n"),
+            category = category,
+            officialName = officialName,
+            accountUsername = accountUsername,
+            identificationInfo = identificationInfo,
+            evidence = evidence,
+            reason = reason,
+        )
+        _uiState.update { it.copy(message = "Verification request submitted.") }
+        load()
     }
 
     fun acceptRequest(followerId: String) = act {
@@ -303,3 +335,18 @@ class UserProfileViewModel(
 
     fun clearMessage() = _uiState.update { it.copy(message = null) }
 }
+
+private fun JsonObject.toVerificationApplication(): VerificationApplication =
+    VerificationApplication(
+        id = this["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        status = this["status"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        category = this["category"]?.jsonPrimitive?.contentOrNull,
+        officialName = this["official_name"]?.jsonPrimitive?.contentOrNull,
+        accountUsername = this["account_username"]?.jsonPrimitive?.contentOrNull,
+        identificationInfo = this["identification_info"]?.jsonPrimitive?.contentOrNull,
+        evidence = this["evidence"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList(),
+        reason = this["reason"]?.jsonPrimitive?.contentOrNull,
+        rejectionReason = this["rejection_reason"]?.jsonPrimitive?.contentOrNull,
+        createdAt = this["created_at"]?.jsonPrimitive?.contentOrNull,
+        reviewedAt = this["reviewed_at"]?.jsonPrimitive?.contentOrNull,
+    )

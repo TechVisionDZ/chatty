@@ -97,6 +97,8 @@ data class ProfileDetail(
     val locationVisible: Boolean,
     val isPrivate: Boolean,
     val verified: Boolean,
+    val isVip: Boolean = false,
+    val vipTitle: String? = null,
     val followersCount: Int,
     val followingCount: Int,
     val createdAt: String,
@@ -256,3 +258,17 @@ data class ModerationReport(
 )
 
 data class UploadedMedia(val storagePath: String, val url: String)
+
+data class VerificationApplication(
+    val id: String,
+    val status: String,
+    val category: String? = null,
+    val officialName: String? = null,
+    val accountUsername: String? = null,
+    val identificationInfo: String? = null,
+    val evidence: List<String> = emptyList(),
+    val reason: String? = null,
+    val rejectionReason: String? = null,
+    val createdAt: String? = null,
+    val reviewedAt: String? = null,
+)

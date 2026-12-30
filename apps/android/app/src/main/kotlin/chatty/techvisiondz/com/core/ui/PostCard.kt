@@ -79,11 +79,10 @@ fun PostCard(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable { actions.onOpenProfile(post.authorId) },
                         )
-                        if (post.author.verified) {
-                            Text(" ✓", color = MaterialTheme.colorScheme.primary)
-                        }
                         if (post.author.isVip) {
-                            Text(" ★", color = MaterialTheme.colorScheme.tertiary)
+                            Text(" 🟡", color = MaterialTheme.colorScheme.tertiary)
+                        } else if (post.author.verified) {
+                            Text(" 🔵", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Text(

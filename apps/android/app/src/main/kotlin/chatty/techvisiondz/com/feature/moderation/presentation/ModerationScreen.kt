@@ -1,5 +1,6 @@
 package chatty.techvisiondz.com.feature.moderation.presentation
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +80,10 @@ class ModerationViewModel(
         repo.resolveReport(report.id, resolution, null)
     }
 
+    fun updateStatus(report: ModerationReport, status: String) = act {
+        repo.updateReportStatus(report.id, status)
+    }
+
     fun hideContent(report: ModerationReport, hidden: Boolean) = act {
         repo.setContentHidden(report.targetType, report.targetId, hidden, "Report: ${report.reason}")
     }
@@ -99,6 +105,7 @@ fun ModerationRoute(
         onBack = onBack,
         onLoad = viewModel::load,
         onResolve = viewModel::resolve,
+        onUpdateStatus = viewModel::updateStatus,
         onHideContent = viewModel::hideContent,
         onSuspendAuthor = viewModel::suspendAuthor,
     )
@@ -110,6 +117,7 @@ fun ModerationScreen(
     onBack: () -> Unit,
     onLoad: (String) -> Unit,
     onResolve: (ModerationReport, String) -> Unit,
+    onUpdateStatus: (ModerationReport, String) -> Unit = { _, _ -> },
     onHideContent: (ModerationReport, Boolean) -> Unit,
     onSuspendAuthor: (ModerationReport, Boolean) -> Unit,
 ) {
@@ -119,10 +127,17 @@ fun ModerationScreen(
         })
         ErrorBanner(state.message)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("open" to "Open", "resolved" to "Resolved", "dismissed" to "Dismissed").forEach { (key, label) ->
+            listOf(
+                "open" to "Open",
+                "pending" to "Pending",
+                "under_review" to "Under review",
+                "resolved" to "Resolved",
+                "dismissed" to "Dismissed",
+                "rejected" to "Rejected",
+            ).forEach { (key, label) ->
                 OutlinedButton(onClick = { onLoad(key) }) {
                     Text(if (state.status == key) "● $label" else label, style = MaterialTheme.typography.labelSmall)
                 }
@@ -153,11 +168,18 @@ fun ModerationScreen(
                         report.targetAuthorUsername?.let {
                             Text("Author: @$it", style = MaterialTheme.typography.labelSmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (report.status == "open") {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (report.status in listOf("open", "pending")) {
+                                TextButton(onClick = { onUpdateStatus(report, "under_review") }) { Text("Start review") }
+                            }
+                            if (report.status in listOf("open", "pending", "under_review")) {
                                 TextButton(onClick = { onResolve(report, "dismissed") }) { Text("Dismiss") }
                                 TextButton(onClick = { onResolve(report, "resolved_no_action") }) { Text("Resolve") }
                                 TextButton(onClick = { onResolve(report, "content_removed") }) { Text("Remove") }
+                                TextButton(onClick = { onUpdateStatus(report, "rejected") }) { Text("Reject") }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

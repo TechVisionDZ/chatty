@@ -61,6 +61,9 @@ val NotificationCategoryLabels: List<Pair<String, String>> = listOf(
     "mentions" to "Mentions",
     "reposts" to "Reposts and quotes",
     "system" to "System and moderation",
+    "friends" to "Friends",
+    "jobs" to "Jobs",
+    "moderation" to "Moderation alerts",
 )
 
 data class SettingsUiState(
@@ -362,10 +365,23 @@ fun SettingsScreen(
                         LabeledCheckbox("Show activity status", prefs.showActivityStatus) { value ->
                             onSave { it.copy(showActivityStatus = value) }
                         }
-                        AudienceSelector("Who can mention you", prefs.allowMentions) { value ->
+                        AudienceSelector(
+                            label = "Who can mention you",
+                            value = prefs.allowMentions,
+                            options = listOf("everyone" to "Everyone", "followers" to "Followers", "nobody" to "Nobody"),
+                        ) { value ->
                             onSave { it.copy(allowMentions = value) }
                         }
-                        AudienceSelector("Who can message you", prefs.allowMessages) { value ->
+                        AudienceSelector(
+                            label = "Who can message you",
+                            value = prefs.allowMessages,
+                            options = listOf(
+                                "everyone" to "Everyone",
+                                "followers" to "Followers",
+                                "friends" to "Friends",
+                                "nobody" to "Nobody",
+                            ),
+                        ) { value ->
                             onSave { it.copy(allowMessages = value) }
                         }
                         OutlinedButton(onClick = onOpenPrivacy) { Text("Read the Privacy Policy") }
@@ -508,14 +524,19 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun AudienceSelector(label: String, value: String, onChange: (String) -> Unit) {
+private fun AudienceSelector(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    onChange: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("everyone" to "Everyone", "followers" to "Followers", "nobody" to "Nobody").forEach { (key, text) ->
+            options.forEach { (key, text) ->
                 OutlinedButton(onClick = { onChange(key) }) {
                     Text(
                         if (value == key) "● $text" else text,

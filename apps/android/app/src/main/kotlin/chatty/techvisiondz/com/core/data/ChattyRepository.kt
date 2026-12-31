@@ -6,6 +6,14 @@ import chatty.techvisiondz.com.core.model.Comment
 import chatty.techvisiondz.com.core.model.Community
 import chatty.techvisiondz.com.core.model.CommunityInvitation
 import chatty.techvisiondz.com.core.model.CommunityMember
+import chatty.techvisiondz.com.core.model.FriendRequestRow
+import chatty.techvisiondz.com.core.model.JobApplication
+import chatty.techvisiondz.com.core.model.JobListing
+import chatty.techvisiondz.com.core.model.MarketplaceListing
+import chatty.techvisiondz.com.core.model.MarketplaceMedia
+import chatty.techvisiondz.com.core.model.ShortComment
+import chatty.techvisiondz.com.core.model.ShortItem
+import chatty.techvisiondz.com.core.model.SocialUser
 import chatty.techvisiondz.com.core.model.ContentFeedbackRecord
 import chatty.techvisiondz.com.core.model.ContentPreferences
 import chatty.techvisiondz.com.core.model.ConversationItem
@@ -60,6 +68,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -1137,6 +1146,8 @@ class ChattyRepository {
                 attachmentUrl = row.strOrNull("attachment_url"),
                 attachmentName = row.strOrNull("attachment_name"),
                 attachmentMime = row.strOrNull("attachment_mime"),
+                sharedType = row.strOrNull("shared_type"),
+                sharedId = row.strOrNull("shared_id"),
                 createdAt = row.str("created_at"),
                 editedAt = row.strOrNull("edited_at"),
                 deletedAt = row.strOrNull("deleted_at"),
@@ -1689,6 +1700,618 @@ class ChattyRepository {
         }
         rpc("moderate_set_user_suspension", params)
     }
+
+    suspend fun updateReportStatus(reportId: String, status: String) {
+        rpc("moderate_update_report_status", buildJsonObject {
+            put("p_report_id", reportId)
+            put("p_status", status)
+        })
+    }
+
+    suspend fun adminPlatformOverview(): JsonObject? =
+        parseJsonArray(rpc("admin_platform_overview")).firstOrNull()
+
+    // ---------------------------------------------------------------------
+    // Messages: shared content, typing, receipts
+    // ---------------------------------------------------------------------
+
+    suspend fun sendSharedMessage(
+        conversationId: String,
+        senderId: String,
+        sharedType: String,
+        sharedId: String,
+        caption: String = "",
+    ) {
+        postgrest.from("chatty", "messages").insert(
+            buildJsonObject {
+                put("conversation_id", conversationId)
+                put("sender_id", senderId)
+                put("content", caption.trim())
+                put("message_type", "shared")
+                put("shared_type", sharedType)
+                put("shared_id", sharedId)
+            },
+        )
+    }
+
+    suspend fun setTyping(conversationId: String, isTyping: Boolean) {
+        rpc("set_typing", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_is_typing", isTyping)
+        })
+    }
+
+    suspend fun getTypingUsers(conversationId: String): List<String> =
+        select("conversation_typing") { filter { eq("conversation_id", conversationId) } }
+            .map { it.str("user_id") }
+            .filter { it.isNotBlank() }
+
+    suspend fun markConversationDelivered(conversationId: String) {
+        rpc("mark_conversation_delivered", buildJsonObject { put("p_conversation_id", conversationId) })
+    }
+
+    // ---------------------------------------------------------------------
+    // Friends, hidden users
+    // ---------------------------------------------------------------------
+
+    suspend fun fetchFriendStatus(targetId: String): String =
+        rpcScalar("friend_status", buildJsonObject { put("p_target_id", targetId) }) ?: "none"
+
+    suspend fun sendFriendRequest(targetId: String): String? =
+        rpcScalar("send_friend_request", buildJsonObject { put("p_target_id", targetId) })
+
+    suspend fun respondFriendRequest(requestId: String, accept: Boolean) {
+        rpc("respond_friend_request", buildJsonObject {
+            put("p_request_id", requestId)
+            put("p_accept", accept)
+        })
+    }
+
+    suspend fun cancelFriendRequest(targetId: String) {
+        rpc("cancel_friend_request", buildJsonObject { put("p_target_id", targetId) })
+    }
+
+    suspend fun removeFriend(targetId: String) {
+        rpc("remove_friend", buildJsonObject { put("p_target_id", targetId) })
+    }
+
+    suspend fun listFriendRequests(): List<FriendRequestRow> =
+        rpcArray("list_friend_requests").map {
+            FriendRequestRow(
+                id = it.str("id"),
+                requesterId = it.str("requester_id"),
+                username = it.str("username"),
+                displayName = it.str("display_name"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                createdAt = it.str("created_at"),
+            )
+        }
+
+    suspend fun listFriends(): List<SocialUser> =
+        rpcArray("list_friends").map {
+            SocialUser(
+                id = it.str("id"),
+                username = it.str("username"),
+                displayName = it.str("display_name"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                verified = it.bool("verified"),
+            )
+        }
+
+    suspend fun isUserHidden(targetId: String): Boolean =
+        rpcScalar("is_user_hidden", buildJsonObject { put("p_target_id", targetId) }) == "true"
+
+    suspend fun hideUser(targetId: String) {
+        rpc("hide_user", buildJsonObject { put("p_target_id", targetId) })
+    }
+
+    suspend fun unhideUser(targetId: String) {
+        rpc("unhide_user", buildJsonObject { put("p_target_id", targetId) })
+    }
+
+    suspend fun listHiddenUsers(): List<SocialUser> =
+        rpcArray("list_hidden_users").map {
+            SocialUser(
+                id = it.str("id"),
+                username = it.str("username"),
+                displayName = it.str("display_name"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                verified = it.bool("verified"),
+            )
+        }
+
+    // ---------------------------------------------------------------------
+    // Shorts
+    // ---------------------------------------------------------------------
+
+    suspend fun fetchShortsFeed(
+        limit: Int = 10,
+        cursor: String? = null,
+        hashtag: String? = null,
+        authorId: String? = null,
+    ): List<ShortItem> =
+        rpcArray("get_shorts_feed", buildJsonObject {
+            put("p_limit", limit)
+            if (!cursor.isNullOrBlank()) put("p_cursor", cursor)
+            if (!hashtag.isNullOrBlank()) put("p_hashtag", hashtag)
+            if (!authorId.isNullOrBlank()) put("p_author_id", authorId)
+        }).map { row ->
+            val tags = (row["hashtags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            ShortItem(
+                id = row.str("id"),
+                authorId = row.str("author_id"),
+                authorUsername = row.str("author_username"),
+                authorDisplayName = row.str("author_display_name"),
+                authorAvatarUrl = row.strOrNull("author_avatar_url"),
+                authorVerified = row.bool("author_verified"),
+                caption = row.strOrNull("caption"),
+                videoUrl = row.str("video_url"),
+                thumbnailUrl = row.strOrNull("thumbnail_url"),
+                durationSeconds = row.strOrNull("duration_seconds")?.toDoubleOrNull(),
+                viewsCount = row.int("views_count"),
+                likesCount = row.int("likes_count"),
+                commentsCount = row.int("comments_count"),
+                sharesCount = row.int("shares_count"),
+                createdAt = row.str("created_at"),
+                likedByMe = row.bool("liked_by_me"),
+                hashtags = tags,
+            )
+        }
+
+    suspend fun fetchShort(shortId: String): ShortItem? {
+        val row = runCatching {
+            select("shorts") { filter { eq("id", shortId) }; limit(1) }.firstOrNull()
+        }.getOrNull() ?: return null
+        val authorId = row.str("author_id")
+        val profile = runCatching {
+            select("profiles") { filter { eq("id", authorId) }; limit(1) }.firstOrNull()
+        }.getOrNull()
+        val myLiked = runCatching {
+            rpcArray("get_shorts_feed", buildJsonObject {
+                put("p_limit", 50)
+                put("p_author_id", authorId)
+            }).firstOrNull { it.str("id") == shortId }?.bool("liked_by_me") ?: false
+        }.getOrDefault(false)
+        return ShortItem(
+            id = row.str("id"),
+            authorId = authorId,
+            authorUsername = profile?.strOrNull("username") ?: "unknown",
+            authorDisplayName = profile?.strOrNull("display_name") ?: "Unknown creator",
+            authorAvatarUrl = profile?.strOrNull("avatar_url"),
+            authorVerified = profile?.bool("verified") ?: false,
+            caption = row.strOrNull("caption"),
+            videoUrl = row.str("video_url"),
+            thumbnailUrl = row.strOrNull("thumbnail_url"),
+            durationSeconds = row.strOrNull("duration_seconds")?.toDoubleOrNull(),
+            viewsCount = row.int("views_count"),
+            likesCount = row.int("likes_count"),
+            commentsCount = row.int("comments_count"),
+            sharesCount = row.int("shares_count"),
+            createdAt = row.str("created_at"),
+            likedByMe = myLiked,
+            hashtags = emptyList(),
+        )
+    }
+
+    suspend fun getShortComments(shortId: String): List<ShortComment> =
+        rpcArray("get_short_comments", buildJsonObject {
+            put("p_short_id", shortId)
+            put("p_limit", 100)
+            put("p_offset", 0)
+        }).map {
+            ShortComment(
+                id = it.str("id"),
+                shortId = it.str("short_id"),
+                authorId = it.str("author_id"),
+                authorUsername = it.str("author_username"),
+                authorDisplayName = it.str("author_display_name"),
+                authorAvatarUrl = it.strOrNull("author_avatar_url"),
+                content = it.str("content"),
+                parentId = it.strOrNull("parent_id"),
+                createdAt = it.str("created_at"),
+            )
+        }
+
+    suspend fun createShort(
+        videoPath: String,
+        videoUrl: String,
+        thumbnailUrl: String? = null,
+        caption: String? = null,
+        durationSeconds: Double? = null,
+        visibility: String = "public",
+    ): String =
+        rpcScalar("create_short", buildJsonObject {
+            put("p_video_path", videoPath)
+            put("p_video_url", videoUrl)
+            if (!thumbnailUrl.isNullOrBlank()) put("p_thumbnail_url", thumbnailUrl)
+            if (!caption.isNullOrBlank()) put("p_caption", caption.trim())
+            if (durationSeconds != null) put("p_duration_seconds", durationSeconds)
+            put("p_visibility", visibility)
+        }) ?: throw IllegalStateException("Short could not be created.")
+
+    suspend fun deleteShort(shortId: String) {
+        rpc("delete_short", buildJsonObject { put("p_short_id", shortId) })
+    }
+
+    suspend fun recordShortView(shortId: String, completed: Boolean = false) {
+        rpc("record_short_view", buildJsonObject {
+            put("p_short_id", shortId)
+            put("p_completed", completed)
+        })
+    }
+
+    suspend fun toggleShortLike(shortId: String): Boolean =
+        rpcScalar("toggle_short_like", buildJsonObject { put("p_short_id", shortId) }) == "true"
+
+    suspend fun addShortComment(shortId: String, content: String, parentId: String? = null): String =
+        rpcScalar("add_short_comment", buildJsonObject {
+            put("p_short_id", shortId)
+            put("p_content", content.trim())
+            if (!parentId.isNullOrBlank()) put("p_parent_id", parentId)
+        }) ?: throw IllegalStateException("Comment could not be created.")
+
+    suspend fun deleteShortComment(commentId: String) {
+        rpc("delete_short_comment", buildJsonObject { put("p_comment_id", commentId) })
+    }
+
+    // ---------------------------------------------------------------------
+    // Marketplace
+    // ---------------------------------------------------------------------
+
+    suspend fun fetchMarketplaceListings(
+        query: String? = null,
+        category: String? = null,
+        country: String? = null,
+        status: String? = null,
+        limit: Int = 30,
+        offset: Int = 0,
+    ): List<MarketplaceListing> =
+        rpcArray("get_marketplace_listings", buildJsonObject {
+            if (!query.isNullOrBlank()) put("p_query", query.trim())
+            if (!category.isNullOrBlank()) put("p_category", category)
+            if (!country.isNullOrBlank()) put("p_country", country.trim())
+            if (!status.isNullOrBlank()) put("p_status", status)
+            put("p_limit", limit)
+            put("p_offset", offset)
+        }).map { row ->
+            MarketplaceListing(
+                id = row.str("id"),
+                sellerId = row.str("seller_id"),
+                sellerUsername = row.str("seller_username"),
+                sellerDisplayName = row.str("seller_display_name"),
+                sellerAvatarUrl = row.strOrNull("seller_avatar_url"),
+                sellerVerified = row.bool("seller_verified"),
+                title = row.str("title"),
+                description = row.str("description"),
+                category = row.str("category"),
+                price = row.strOrNull("price")?.toDoubleOrNull() ?: 0.0,
+                currency = row.str("currency"),
+                country = row.strOrNull("country"),
+                address = row.strOrNull("address"),
+                phone = row.strOrNull("phone"),
+                email = row.strOrNull("email"),
+                contactPhoneVisible = row.bool("contact_phone_visible"),
+                contactEmailVisible = row.bool("contact_email_visible"),
+                status = row.str("status"),
+                viewsCount = row.int("views_count"),
+                coverUrl = row.strOrNull("cover_url"),
+                mediaCount = row.int("media_count"),
+                createdAt = row.str("created_at"),
+                updatedAt = row.str("updated_at"),
+            )
+        }
+
+    suspend fun fetchMarketplaceListing(listingId: String): MarketplaceListing? {
+        fetchMarketplaceListings(limit = 60).firstOrNull { it.id == listingId }?.let { return it }
+        val row = runCatching {
+            select("marketplace_listings") { filter { eq("id", listingId) }; limit(1) }.firstOrNull()
+        }.getOrNull() ?: return null
+        val sellerId = row.str("seller_id")
+        val profile = runCatching {
+            select("profiles") { filter { eq("id", sellerId) }; limit(1) }.firstOrNull()
+        }.getOrNull()
+        return MarketplaceListing(
+            id = row.str("id"),
+            sellerId = sellerId,
+            sellerUsername = profile?.strOrNull("username") ?: "unknown",
+            sellerDisplayName = profile?.strOrNull("display_name") ?: "Unknown seller",
+            sellerAvatarUrl = profile?.strOrNull("avatar_url"),
+            sellerVerified = profile?.bool("verified") ?: false,
+            title = row.str("title"),
+            description = row.str("description"),
+            category = row.str("category"),
+            price = row.strOrNull("price")?.toDoubleOrNull() ?: 0.0,
+            currency = row.strOrNull("currency") ?: "USD",
+            country = row.strOrNull("country"),
+            address = row.strOrNull("address"),
+            phone = row.strOrNull("phone"),
+            email = row.strOrNull("email"),
+            contactPhoneVisible = row.bool("contact_phone_visible"),
+            contactEmailVisible = row.bool("contact_email_visible"),
+            status = row.strOrNull("status") ?: "available",
+            viewsCount = row.int("views_count"),
+            coverUrl = null,
+            mediaCount = 0,
+            createdAt = row.str("created_at"),
+            updatedAt = row.str("updated_at"),
+        )
+    }
+
+    suspend fun fetchListingMedia(listingId: String): List<MarketplaceMedia> =
+        select("marketplace_media") {
+            filter { eq("listing_id", listingId) }
+            order("position", Order.ASCENDING)
+        }.map {
+            MarketplaceMedia(
+                id = it.str("id"),
+                listingId = it.str("listing_id"),
+                mediaType = it.str("media_type"),
+                storagePath = it.strOrNull("storage_path"),
+                url = it.str("url"),
+                position = it.int("position"),
+            )
+        }
+
+    suspend fun createMarketplaceListing(
+        title: String,
+        description: String,
+        category: String,
+        price: Double,
+        currency: String,
+        country: String?,
+        address: String?,
+        phone: String?,
+        email: String?,
+        contactPhoneVisible: Boolean,
+        contactEmailVisible: Boolean,
+        media: List<Triple<String, String, String>> = emptyList(),
+    ): String =
+        rpcScalar("create_marketplace_listing", buildJsonObject {
+            put("p_title", title.trim())
+            put("p_description", description.trim())
+            put("p_category", category.trim())
+            put("p_price", price)
+            put("p_currency", currency.trim().uppercase())
+            if (!country.isNullOrBlank()) put("p_country", country.trim())
+            if (!address.isNullOrBlank()) put("p_address", address.trim())
+            if (!phone.isNullOrBlank()) put("p_phone", phone.trim())
+            if (!email.isNullOrBlank()) put("p_email", email.trim())
+            put("p_contact_phone_visible", contactPhoneVisible)
+            put("p_contact_email_visible", contactEmailVisible)
+            put("p_media", buildJsonArray {
+                media.forEach { (mediaType, storagePath, url) ->
+                    add(buildJsonObject {
+                        put("media_type", mediaType)
+                        put("storage_path", storagePath)
+                        put("url", url)
+                    })
+                }
+            })
+        }) ?: throw IllegalStateException("Listing could not be created.")
+
+    suspend fun updateMarketplaceListing(listingId: String, patch: JsonObject) {
+        postgrest.from("chatty", "marketplace_listings").update(patch) {
+            filter { eq("id", listingId) }
+        }
+    }
+
+    suspend fun deleteMarketplaceListing(listingId: String) {
+        postgrest.from("chatty", "marketplace_listings").delete {
+            filter { eq("id", listingId) }
+        }
+    }
+
+    suspend fun incrementMarketplaceViews(listingId: String) {
+        rpc("increment_marketplace_views", buildJsonObject { put("p_listing_id", listingId) })
+    }
+
+    suspend fun addListingMedia(listingId: String, mediaType: String, storagePath: String, url: String, position: Int) {
+        postgrest.from("chatty", "marketplace_media").insert(
+            buildJsonObject {
+                put("listing_id", listingId)
+                put("media_type", mediaType)
+                put("storage_path", storagePath)
+                put("url", url)
+                put("position", position)
+            },
+        )
+    }
+
+    suspend fun deleteListingMedia(mediaId: String) {
+        postgrest.from("chatty", "marketplace_media").delete {
+            filter { eq("id", mediaId) }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Jobs
+    // ---------------------------------------------------------------------
+
+    suspend fun fetchJobs(
+        query: String? = null,
+        category: String? = null,
+        country: String? = null,
+        employmentType: String? = null,
+        status: String? = null,
+        limit: Int = 30,
+        offset: Int = 0,
+    ): List<JobListing> =
+        rpcArray("get_jobs", buildJsonObject {
+            if (!query.isNullOrBlank()) put("p_query", query.trim())
+            if (!category.isNullOrBlank()) put("p_category", category)
+            if (!country.isNullOrBlank()) put("p_country", country.trim())
+            if (!employmentType.isNullOrBlank()) put("p_employment_type", employmentType)
+            if (!status.isNullOrBlank()) put("p_status", status)
+            put("p_limit", limit)
+            put("p_offset", offset)
+        }).map { row ->
+            JobListing(
+                id = row.str("id"),
+                employerId = row.str("employer_id"),
+                employerUsername = row.str("employer_username"),
+                employerDisplayName = row.str("employer_display_name"),
+                employerAvatarUrl = row.strOrNull("employer_avatar_url"),
+                employerVerified = row.bool("employer_verified"),
+                title = row.str("title"),
+                companyName = row.str("company_name"),
+                description = row.str("description"),
+                category = row.str("category"),
+                country = row.strOrNull("country"),
+                city = row.strOrNull("city"),
+                employmentType = row.str("employment_type"),
+                salaryMin = row.strOrNull("salary_min")?.toDoubleOrNull(),
+                salaryMax = row.strOrNull("salary_max")?.toDoubleOrNull(),
+                currency = row.strOrNull("currency"),
+                requirements = row.strOrNull("requirements"),
+                contactEmail = row.strOrNull("contact_email"),
+                contactPhone = row.strOrNull("contact_phone"),
+                applyUrl = row.strOrNull("apply_url"),
+                applicationInstructions = row.strOrNull("application_instructions"),
+                allowChattyApply = row.bool("allow_chatty_apply"),
+                status = row.str("status"),
+                expiresAt = row.strOrNull("expires_at"),
+                createdAt = row.str("created_at"),
+                updatedAt = row.str("updated_at"),
+                myApplicationId = row.strOrNull("my_application_id"),
+                myApplicationStatus = row.strOrNull("my_application_status"),
+            )
+        }
+
+    suspend fun fetchJob(jobId: String): JobListing? {
+        fetchJobs(limit = 60).firstOrNull { it.id == jobId }?.let { return it }
+        val row = runCatching {
+            select("jobs") { filter { eq("id", jobId) }; limit(1) }.firstOrNull()
+        }.getOrNull() ?: return null
+        val employerId = row.str("employer_id")
+        val profile = runCatching {
+            select("profiles") { filter { eq("id", employerId) }; limit(1) }.firstOrNull()
+        }.getOrNull()
+        val application = runCatching {
+            select("job_applications") { filter { eq("job_id", jobId) }; limit(1) }.firstOrNull()
+        }.getOrNull()
+        return JobListing(
+            id = row.str("id"),
+            employerId = employerId,
+            employerUsername = profile?.strOrNull("username") ?: "unknown",
+            employerDisplayName = profile?.strOrNull("display_name") ?: "Unknown employer",
+            employerAvatarUrl = profile?.strOrNull("avatar_url"),
+            employerVerified = profile?.bool("verified") ?: false,
+            title = row.str("title"),
+            companyName = row.str("company_name"),
+            description = row.str("description"),
+            category = row.str("category"),
+            country = row.strOrNull("country"),
+            city = row.strOrNull("city"),
+            employmentType = row.strOrNull("employment_type") ?: "full_time",
+            salaryMin = row.strOrNull("salary_min")?.toDoubleOrNull(),
+            salaryMax = row.strOrNull("salary_max")?.toDoubleOrNull(),
+            currency = row.strOrNull("currency"),
+            requirements = row.strOrNull("requirements"),
+            contactEmail = row.strOrNull("contact_email"),
+            contactPhone = row.strOrNull("contact_phone"),
+            applyUrl = row.strOrNull("apply_url"),
+            applicationInstructions = row.strOrNull("application_instructions"),
+            allowChattyApply = row.bool("allow_chatty_apply"),
+            status = row.strOrNull("status") ?: "open",
+            expiresAt = row.strOrNull("expires_at"),
+            createdAt = row.str("created_at"),
+            updatedAt = row.str("updated_at"),
+            myApplicationId = application?.strOrNull("id"),
+            myApplicationStatus = application?.strOrNull("status"),
+        )
+    }
+
+    suspend fun createJob(
+        employerId: String,
+        title: String,
+        companyName: String,
+        description: String,
+        category: String,
+        country: String?,
+        city: String?,
+        employmentType: String,
+        salaryMin: Double?,
+        salaryMax: Double?,
+        currency: String,
+        requirements: String?,
+        contactEmail: String?,
+        contactPhone: String?,
+        applyUrl: String?,
+        applicationInstructions: String?,
+        allowChattyApply: Boolean,
+        expiresAt: String? = null,
+    ): String {
+        val payload = buildJsonObject {
+            put("employer_id", employerId)
+            put("title", title.trim())
+            put("company_name", companyName.trim())
+            put("description", description.trim())
+            put("category", category.trim())
+            if (!country.isNullOrBlank()) put("country", country.trim())
+            if (!city.isNullOrBlank()) put("city", city.trim())
+            put("employment_type", employmentType)
+            if (salaryMin != null) put("salary_min", salaryMin)
+            if (salaryMax != null) put("salary_max", salaryMax)
+            put("currency", currency.trim().uppercase().ifBlank { "USD" })
+            if (!requirements.isNullOrBlank()) put("requirements", requirements.trim())
+            if (!contactEmail.isNullOrBlank()) put("contact_email", contactEmail.trim())
+            if (!contactPhone.isNullOrBlank()) put("contact_phone", contactPhone.trim())
+            if (!applyUrl.isNullOrBlank()) put("apply_url", applyUrl.trim())
+            if (!applicationInstructions.isNullOrBlank()) put("application_instructions", applicationInstructions.trim())
+            put("allow_chatty_apply", allowChattyApply)
+            if (!expiresAt.isNullOrBlank()) put("expires_at", expiresAt)
+        }
+        postgrest.from("chatty", "jobs").insert(payload)
+        return fetchJobs(query = title.trim(), limit = 10).firstOrNull {
+            it.employerId == employerId && it.title == title.trim()
+        }?.id ?: throw IllegalStateException("Job was created but could not be reloaded.")
+    }
+
+    suspend fun updateJob(jobId: String, patch: JsonObject) {
+        postgrest.from("chatty", "jobs").update(patch) {
+            filter { eq("id", jobId) }
+        }
+    }
+
+    suspend fun deleteJob(jobId: String) {
+        postgrest.from("chatty", "jobs").delete {
+            filter { eq("id", jobId) }
+        }
+    }
+
+    suspend fun applyToJob(jobId: String, coverLetter: String?, resumeUrl: String?): String =
+        rpcScalar("apply_to_job", buildJsonObject {
+            put("p_job_id", jobId)
+            if (!coverLetter.isNullOrBlank()) put("p_cover_letter", coverLetter.trim())
+            if (!resumeUrl.isNullOrBlank()) put("p_resume_url", resumeUrl.trim())
+        }) ?: throw IllegalStateException("Application could not be submitted.")
+
+    suspend fun withdrawJobApplication(applicationId: String) {
+        rpc("withdraw_job_application", buildJsonObject { put("p_application_id", applicationId) })
+    }
+
+    suspend fun updateJobApplicationStatus(applicationId: String, status: String) {
+        rpc("update_job_application_status", buildJsonObject {
+            put("p_application_id", applicationId)
+            put("p_status", status)
+        })
+    }
+
+    suspend fun listJobApplications(jobId: String): List<JobApplication> =
+        rpcArray("list_job_applications", buildJsonObject { put("p_job_id", jobId) }).map {
+            JobApplication(
+                id = it.str("id"),
+                jobId = it.str("job_id"),
+                applicantId = it.str("applicant_id"),
+                username = it.str("username"),
+                displayName = it.str("display_name"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                coverLetter = it.strOrNull("cover_letter"),
+                resumeUrl = it.strOrNull("resume_url"),
+                status = it.str("status"),
+                createdAt = it.str("created_at"),
+            )
+        }
 
     // ---------------------------------------------------------------------
     // Row mappers

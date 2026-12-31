@@ -2,6 +2,7 @@ package chatty.techvisiondz.com.feature.profile.presentation
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -37,7 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +101,8 @@ fun UserProfileRoute(
         onToggleFollow = viewModel::toggleFollow,
         onToggleBlock = viewModel::toggleBlock,
         onToggleMute = viewModel::toggleMute,
+        onToggleFriend = viewModel::toggleFriend,
+        onToggleHide = viewModel::toggleHide,
         onReportUser = viewModel::report,
         onReportPost = viewModel::reportPost,
         onAcceptRequest = viewModel::acceptRequest,
@@ -131,6 +136,8 @@ fun UserProfileScreen(
     onToggleFollow: () -> Unit,
     onToggleBlock: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleFriend: () -> Unit = {},
+    onToggleHide: () -> Unit = {},
     onReportUser: (String, String) -> Unit,
     onReportPost: (Post, String, String) -> Unit,
     onAcceptRequest: (String) -> Unit,
@@ -149,6 +156,7 @@ fun UserProfileScreen(
 ) {
     val profile = state.profile
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var editing by remember { mutableStateOf(false) }
     var reportingUser by remember { mutableStateOf(false) }
     var showVerification by remember { mutableStateOf(false) }
@@ -283,7 +291,23 @@ fun UserProfileScreen(
                                     }
                                 }
                             } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onToggleFriend,
+                                        enabled = !state.isActionBusy && !state.blockedByMe,
+                                    ) {
+                                        Text(
+                                            when (state.friendStatus) {
+                                                "friends" -> "Friends"
+                                                "pending_out" -> "Friend requested"
+                                                "pending_in" -> "Accept friend request"
+                                                else -> "Add friend"
+                                            },
+                                        )
+                                    }
                                     if (!state.blockedByMe) {
                                         Button(onClick = onToggleFollow) {
                                             Text(
@@ -298,6 +322,11 @@ fun UserProfileScreen(
                                     }
                                     OutlinedButton(onClick = onToggleMute) { Text(if (state.mutedByMe) "Unmute" else "Mute") }
                                     OutlinedButton(onClick = onToggleBlock) { Text(if (state.blockedByMe) "Unblock" else "Block") }
+                                    OutlinedButton(onClick = onToggleHide) { Text(if (state.hiddenByMe) "Unhide" else "Hide") }
+                                    OutlinedButton(onClick = {
+                                        clipboard.setText(AnnotatedString("https://chatty.app/#/u/${profile.id}"))
+                                        Toast.makeText(context, "Profile link copied", Toast.LENGTH_SHORT).show()
+                                    }) { Text("Share") }
                                     TextButton(onClick = { reportingUser = true }) { Text("Report") }
                                 }
                             }
@@ -363,7 +392,7 @@ fun UserProfileScreen(
                         items(state.savedPosts, key = { "saved-${it.id}" }) { post ->
                             PostCard(
                                 post = post,
-                                viewerId = null,
+                                viewerId = viewerIdOf(state),
                                 actions = PostActions(
                                     onOpen = { onOpenPost(it.id) },
                                     onOpenProfile = onOpenProfile,
@@ -554,4 +583,4 @@ fun UserProfileScreen(
 // The profile route shows saved posts on the owner's profile; PostCard needs the signed-in id
 // only to show Delete actions, which are already controlled by the parent action.
 private fun viewerIdOf(state: UserProfileUiState): String? =
-    if (state.isOwnProfile) state.profile?.id else null
+    state.viewerId.takeIf { it.isNotBlank() } ?: if (state.isOwnProfile) state.profile?.id else null

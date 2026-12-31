@@ -23,6 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** UI state for the User Profile screen. */
 data class UserProfileUiState(
+    val viewerId: String = "",
     val profile: ProfileDetail? = null,
     val posts: List<Post> = emptyList(),
     val savedPosts: List<Post> = emptyList(),
@@ -31,6 +32,8 @@ data class UserProfileUiState(
     val followStatus: String = "none",
     val blockedByMe: Boolean = false,
     val mutedByMe: Boolean = false,
+    val friendStatus: String = "none",
+    val hiddenByMe: Boolean = false,
     val isOwnProfile: Boolean = false,
     val isModerator: Boolean = false,
     val verificationRequests: List<VerificationApplication> = emptyList(),
@@ -47,7 +50,9 @@ class UserProfileViewModel(
     private val viewerId: String,
     private val repo: ChattyRepository = ChattyRepository(),
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(UserProfileUiState(isOwnProfile = userId == viewerId, isLoading = true))
+    private val _uiState = MutableStateFlow(
+        UserProfileUiState(viewerId = viewerId, isOwnProfile = userId == viewerId, isLoading = true),
+    )
     val uiState: StateFlow<UserProfileUiState> = _uiState.asStateFlow()
 
     init {
@@ -64,10 +69,12 @@ class UserProfileViewModel(
                 val followStatus = if (own) "none" else runCatching { repo.fetchFollowStatus(viewerId, userId) }.getOrDefault("none")
                 val blocked = if (own) false else runCatching { repo.isBlockedByMe(viewerId, userId) }.getOrDefault(false)
                 val muted = if (own) false else runCatching { repo.isMutedByMe(viewerId, userId) }.getOrDefault(false)
+                val friend = if (own) "none" else runCatching { repo.fetchFriendStatus(userId) }.getOrDefault("none")
+                val hidden = if (own) false else runCatching { repo.isUserHidden(userId) }.getOrDefault(false)
                 val requests = if (own) runCatching { repo.incomingFollowRequests(50) }.getOrDefault(emptyList()) else emptyList()
                 val roles = if (own) runCatching { repo.fetchMyRoles(viewerId) }.getOrDefault(emptySet()) else emptySet()
                 val verificationRequests = if (own) { runCatching { repo.fetchMyVerificationRequests(userId, "profile", userId).map { it.toVerificationApplication() } }.getOrDefault(emptyList()) } else { emptyList<VerificationApplication>() }
-                ProfileBundle(profile, posts, followStatus, blocked, muted, requests, roles, verificationRequests)
+                ProfileBundle(profile, posts, followStatus, blocked, muted, friend, hidden, requests, roles, verificationRequests)
             }.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
@@ -76,6 +83,8 @@ class UserProfileViewModel(
                         followStatus = bundle.followStatus,
                         blockedByMe = bundle.blocked,
                         mutedByMe = bundle.muted,
+                        friendStatus = bundle.friendStatus,
+                        hiddenByMe = bundle.hidden,
                         followRequests = bundle.requests,
                         verificationRequests = bundle.verificationRequests,
                         isModerator = bundle.roles.contains("moderator") || bundle.roles.contains("admin"),
@@ -95,6 +104,8 @@ class UserProfileViewModel(
         val followStatus: String,
         val blocked: Boolean,
         val muted: Boolean,
+        val friendStatus: String,
+        val hidden: Boolean,
         val requests: List<FollowRequest>,
         val roles: Set<String>,
         val verificationRequests: List<VerificationApplication>,
@@ -174,6 +185,42 @@ class UserProfileViewModel(
         } else {
             repo.muteUser(userId)
             _uiState.update { it.copy(mutedByMe = true, message = "User muted.") }
+        }
+    }
+
+    fun toggleFriend() = act {
+        when (_uiState.value.friendStatus) {
+            "friends" -> {
+                repo.removeFriend(userId)
+                _uiState.update { it.copy(friendStatus = "none", message = "Friend removed.") }
+            }
+            "pending_out" -> {
+                repo.cancelFriendRequest(userId)
+                _uiState.update { it.copy(friendStatus = "none", message = "Friend request cancelled.") }
+            }
+            "pending_in" -> {
+                val request = repo.listFriendRequests().firstOrNull { it.requesterId == userId }
+                if (request == null) {
+                    _uiState.update { it.copy(friendStatus = "none", message = "Friend request not found.") }
+                } else {
+                    repo.respondFriendRequest(request.id, true)
+                    _uiState.update { it.copy(friendStatus = "friends", message = "Friend request accepted.") }
+                }
+            }
+            else -> {
+                repo.sendFriendRequest(userId)
+                _uiState.update { it.copy(friendStatus = "pending_out", message = "Friend request sent.") }
+            }
+        }
+    }
+
+    fun toggleHide() = act {
+        if (_uiState.value.hiddenByMe) {
+            repo.unhideUser(userId)
+            _uiState.update { it.copy(hiddenByMe = false, message = "Account unhidden.") }
+        } else {
+            repo.hideUser(userId)
+            _uiState.update { it.copy(hiddenByMe = true, message = "Account hidden from your feeds.") }
         }
     }
 

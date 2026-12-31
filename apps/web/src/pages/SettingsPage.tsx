@@ -391,7 +391,8 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               className={inputClass}
             >
               <option value="everyone">Everyone</option>
-              <option value="followers">People I follow</option>
+              <option value="followers">Followers &amp; Friends</option>
+              <option value="friends">Friends Only</option>
               <option value="nobody">Nobody</option>
             </select>
           </label>

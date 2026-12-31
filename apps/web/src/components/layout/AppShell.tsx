@@ -22,6 +22,10 @@ interface NavItem {
 
 const MENU_NAV: readonly NavItem[] = [
   { path: 'explore', label: 'Explore', icon: '🔍', match: ['explore'] },
+  { path: 'shorts', label: 'Shorts', icon: '▶️', match: ['shorts'] },
+  { path: 'marketplace', label: 'Marketplace', icon: '🛒', match: ['marketplace'] },
+  { path: 'jobs', label: 'Jobs', icon: '💼', match: ['jobs'] },
+  { path: 'friends', label: 'Friends', icon: '🤝', match: ['friends'] },
   { path: 'messages', label: 'Messages', icon: '✉️', match: ['messages'] },
   { path: 'communities', label: 'Groups', icon: '👥', match: ['communities', 'c'] },
   { path: 'pages', label: 'Pages', icon: '📄', match: ['pages', 'p'] },

@@ -16,14 +16,17 @@ import {
   deleteMessage,
   getMessages,
   getOrCreateDirectConversation,
+  getTypingUsers,
   leaveConversation,
   listConversations,
+  markConversationDelivered,
   markConversationRead,
   removeMessageReaction,
   resolveAttachmentUrl,
   sendAttachmentMessage,
   sendMessage,
   setConversationMemberRole,
+  setTyping,
   type ConversationSummary,
   type MessageItem,
 } from '@/features/messages/api';
@@ -102,6 +105,37 @@ function AttachmentView({ message }: { readonly message: MessageItem }) {
       📎 {message.attachment_name ?? 'Download attachment'}
       {message.attachment_size ? ` (${formatFileSize(message.attachment_size)})` : ''}
     </a>
+  );
+}
+
+function SharedContentView({ message }: { readonly message: MessageItem }) {
+  if (!message.shared_type || !message.shared_id) {
+    return null;
+  }
+  const targetExtras: Record<string, { label: string; icon: string }> = {
+    post: { label: 'View shared post', icon: '📝' },
+    short: { label: 'View shared short', icon: '▶️' },
+    marketplace_listing: { label: 'View shared listing', icon: '🛒' },
+    job: { label: 'View shared job', icon: '💼' },
+  };
+  const info = targetExtras[message.shared_type] ?? { label: 'View shared content', icon: '🔗' };
+  const path =
+    message.shared_type === 'post'
+      ? `post/${message.shared_id}`
+      : message.shared_type === 'short'
+        ? `shorts/${message.shared_id}`
+        : message.shared_type === 'marketplace_listing'
+          ? `marketplace/${message.shared_id}`
+          : `jobs/${message.shared_id}`;
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(path)}
+      className="flex w-full items-center gap-2 rounded-xl border border-white/30 bg-black/10 px-3 py-2 text-left text-xs font-medium underline-offset-2 hover:underline"
+    >
+      <span aria-hidden="true">{info.icon}</span>
+      <span>{info.label}</span>
+    </button>
   );
 }
 
@@ -232,6 +266,8 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
   const [addOpen, setAddOpen] = useState(false);
   const [addMembers, setAddMembers] = useState<readonly SearchUser[]>([]);
   const [file, setFile] = useState<File | null>(null);
+  const [typingUsers, setTypingUsers] = useState<readonly string[]>([]);
+  const typingTimeoutRef = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const active = useMemo(
@@ -260,6 +296,7 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
     setMessagesLoading(true);
     try {
       setMessages(await getMessages(conversationId));
+      await markConversationDelivered(conversationId);
       await markConversationRead(conversationId);
       setError(null);
     } catch (cause: unknown) {
@@ -291,6 +328,42 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length]);
 
+  useEffect(() => {
+    if (!conversationId) {
+      return;
+    }
+    let cancelled = false;
+    const poll = () => {
+      getTypingUsers(conversationId)
+        .then((ids) => {
+          if (!cancelled) {
+            setTypingUsers(ids.filter((id) => id !== currentUserId));
+          }
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [conversationId, currentUserId]);
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value);
+    if (!conversationId) {
+      return;
+    }
+    void setTyping(conversationId, value.length > 0).catch(() => undefined);
+    if (typingTimeoutRef.current) {
+      window.clearTimeout(typingTimeoutRef.current);
+    }
+    typingTimeoutRef.current = window.setTimeout(() => {
+      void setTyping(conversationId, false).catch(() => undefined);
+    }, 5000);
+  };
+
   const refreshAll = async () => {
     await Promise.all([loadConversations(), loadMessages()]);
   };
@@ -318,6 +391,7 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
       }
       setDraft('');
       setFile(null);
+      void setTyping(conversationId, false).catch(() => undefined);
       await refreshAll();
     } catch (cause: unknown) {
       setError(errorMessage(cause));
@@ -624,8 +698,12 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
                                 <p className="text-xs italic opacity-70">Hidden by a moderator</p>
                               ) : (
                                 <>
-                                  {message.message_type !== 'text' && (
-                                    <AttachmentView message={message} />
+                                  {message.message_type === 'shared' ? (
+                                    <SharedContentView message={message} />
+                                  ) : (
+                                    message.message_type !== 'text' && (
+                                      <AttachmentView message={message} />
+                                    )
                                   )}
                                   {message.content && (
                                     <p className="break-words whitespace-pre-wrap">
@@ -695,6 +773,17 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
               )}
               <div ref={bottomRef} />
             </div>
+            {typingUsers.length > 0 && (
+              <p role="status" className="px-3 pb-1 text-xs text-slate-500 italic">
+                {typingUsers
+                  .map((id) => {
+                    const member = active.members.find((item) => item.user_id === id);
+                    return member ? member.user.display_name : 'Someone';
+                  })
+                  .join(', ')}{' '}
+                {typingUsers.length === 1 ? 'is' : 'are'} typing…
+              </p>
+            )}
 
             <form
               onSubmit={(event) => void send(event)}
@@ -726,7 +815,7 @@ export function MessagesPage({ currentUserId, conversationId }: MessagesPageProp
                 <textarea
                   id="message-draft"
                   value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
+                  onChange={(event) => handleDraftChange(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault();

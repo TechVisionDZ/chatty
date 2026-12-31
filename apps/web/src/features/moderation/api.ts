@@ -12,17 +12,35 @@ function throwIfError(error: PostgrestErrorLike | null): void {
 
 export const REPORT_REASONS = [
   { value: 'spam', label: 'Spam' },
-  { value: 'harassment', label: 'Harassment or bullying' },
+  { value: 'harassment', label: 'Harassment or Bullying' },
   { value: 'hate', label: 'Hate speech' },
-  { value: 'violence', label: 'Violence or threats' },
+  { value: 'fake_account', label: 'Fake Account' },
+  { value: 'impersonation', label: 'Impersonation' },
+  { value: 'inappropriate_content', label: 'Inappropriate Content' },
   { value: 'sexual', label: 'Sexual content' },
+  { value: 'violence', label: 'Violence or Threats' },
+  { value: 'threats', label: 'Threats' },
+  { value: 'scam', label: 'Scam or Fraud' },
+  { value: 'fraud', label: 'Fraud' },
+  { value: 'ip_violation', label: 'Intellectual Property Violation' },
   { value: 'self_harm', label: 'Self-harm' },
   { value: 'misinformation', label: 'Misinformation' },
-  { value: 'impersonation', label: 'Impersonation' },
   { value: 'other', label: 'Other' },
 ] as const;
 
-export type ReportTargetType = 'post' | 'comment' | 'user' | 'message' | 'story' | 'community';
+export type ReportTargetType =
+  | 'post'
+  | 'comment'
+  | 'user'
+  | 'message'
+  | 'story'
+  | 'community'
+  | 'page'
+  | 'short'
+  | 'marketplace_listing'
+  | 'job';
+export type ReportStatus =
+  'open' | 'pending' | 'under_review' | 'resolved' | 'rejected' | 'dismissed';
 export type ReportReason = (typeof REPORT_REASONS)[number]['value'];
 
 export async function reportContent(
@@ -52,7 +70,7 @@ export interface ModerationReport {
   readonly target_id: string;
   readonly reason: string;
   readonly details: string | null;
-  readonly status: 'open' | 'resolved' | 'dismissed';
+  readonly status: ReportStatus;
   readonly resolution: string | null;
   readonly created_at: string;
   readonly resolved_at: string | null;
@@ -65,7 +83,7 @@ export type ReportResolution =
   'dismissed' | 'resolved_no_action' | 'content_removed' | 'user_suspended';
 
 export async function listModerationReports(
-  status: 'open' | 'resolved' | 'dismissed' | null = 'open',
+  status: ReportStatus | null = 'open',
   limit = 100,
 ): Promise<ModerationReport[]> {
   const { data, error } = await supabase.rpc('list_moderation_reports', {
@@ -89,8 +107,28 @@ export async function resolveReport(
   throwIfError(error);
 }
 
+export async function moderateUpdateReportStatus(
+  reportId: string,
+  status: 'open' | 'pending' | 'under_review' | 'rejected',
+): Promise<void> {
+  const { error } = await supabase.rpc('moderate_update_report_status', {
+    p_report_id: reportId,
+    p_status: status,
+  });
+  throwIfError(error);
+}
+
 export async function moderateSetContentHidden(
-  targetType: 'post' | 'comment' | 'story' | 'message',
+  targetType:
+    | 'post'
+    | 'comment'
+    | 'story'
+    | 'message'
+    | 'page'
+    | 'community'
+    | 'short'
+    | 'marketplace_listing'
+    | 'job',
   targetId: string,
   hidden: boolean,
   reason: string | null,
@@ -141,6 +179,46 @@ export async function adminDashboardStats(): Promise<AdminDashboardStats> {
     throw new Error('Dashboard stats returned no payload.');
   }
   return data as unknown as AdminDashboardStats;
+}
+
+export interface AdminPlatformOverview {
+  readonly users_total: number;
+  readonly users_active_7d: number;
+  readonly users_suspended: number;
+  readonly users_deactivated: number;
+  readonly posts_total: number;
+  readonly posts_hidden: number;
+  readonly comments_total: number;
+  readonly pages_total: number;
+  readonly groups_total: number;
+  readonly communities_total: number;
+  readonly stories_active: number;
+  readonly shorts_total: number;
+  readonly shorts_hidden: number;
+  readonly messages_total: number;
+  readonly reports_open: number;
+  readonly reports_pending: number;
+  readonly reports_under_review: number;
+  readonly reports_total: number;
+  readonly verification_pending: number;
+  readonly verification_total: number;
+  readonly marketplace_listings_total: number;
+  readonly marketplace_listings_active: number;
+  readonly jobs_total: number;
+  readonly jobs_active: number;
+  readonly job_applications_total: number;
+  readonly roles: Readonly<Record<string, number>>;
+  readonly recent_activity: readonly AuditLogRow[];
+  readonly generated_at: string;
+}
+
+export async function adminPlatformOverview(): Promise<AdminPlatformOverview> {
+  const { data, error } = await supabase.rpc('admin_platform_overview');
+  throwIfError(error);
+  if (!data || typeof data !== 'object') {
+    throw new Error('Platform overview returned no payload.');
+  }
+  return data as unknown as AdminPlatformOverview;
 }
 
 export interface AdminUserRow {

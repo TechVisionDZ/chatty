@@ -17,7 +17,7 @@ export interface UserPreferences {
   readonly push_notifications: boolean;
   readonly in_app_notifications: boolean;
   readonly allow_mentions: 'everyone' | 'followers' | 'nobody';
-  readonly allow_messages: 'everyone' | 'followers' | 'nobody';
+  readonly allow_messages: 'everyone' | 'followers' | 'friends' | 'nobody';
   readonly show_activity_status: boolean;
   readonly cookie_analytics: boolean;
   readonly updated_at: string;
@@ -96,7 +96,17 @@ export async function savePreferences(
 }
 
 export type NotificationGroup =
-  'follows' | 'likes' | 'comments' | 'mentions' | 'reposts' | 'messages' | 'communities' | 'system';
+  | 'follows'
+  | 'likes'
+  | 'comments'
+  | 'mentions'
+  | 'reposts'
+  | 'messages'
+  | 'communities'
+  | 'system'
+  | 'friends'
+  | 'jobs'
+  | 'moderation';
 
 export const NOTIFICATION_GROUPS: readonly {
   readonly key: NotificationGroup;
@@ -115,6 +125,13 @@ export const NOTIFICATION_GROUPS: readonly {
   { key: 'mentions', label: 'Mentions', description: 'When someone mentions you' },
   { key: 'reposts', label: 'Reposts and quotes', description: 'Reposts and quote posts' },
   { key: 'system', label: 'System and moderation', description: 'Account and moderation notices' },
+  { key: 'friends', label: 'Friends', description: 'Friend requests and acceptances' },
+  { key: 'jobs', label: 'Jobs', description: 'Job applications and status updates' },
+  {
+    key: 'moderation',
+    label: 'Moderation alerts',
+    description: 'Report and moderation notifications',
+  },
 ];
 
 export async function fetchNotificationPreferences(

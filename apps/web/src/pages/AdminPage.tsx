@@ -14,18 +14,22 @@ import {
   adminListAuditLogs,
   adminListModerationActions,
   adminListUsers,
+  adminPlatformOverview,
   adminSetRole,
   adminSetSetting,
   listModerationReports,
   moderateSetContentHidden,
   moderateSetUserSuspension,
+  moderateUpdateReportStatus,
   resolveReport,
   type AdminDashboardStats,
+  type AdminPlatformOverview,
   type AdminUserRow,
   type AuditLogRow,
   type ModerationActionRow,
   type ModerationReport,
   type ReportResolution,
+  type ReportStatus,
 } from '@/features/moderation/api';
 import {
   fetchMyRoles,
@@ -64,8 +68,9 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
   const [busy, setBusy] = useState(false);
 
   const [stats, setStats] = useState<AdminDashboardStats | null>(null);
+  const [overview, setOverview] = useState<AdminPlatformOverview | null>(null);
   const [reports, setReports] = useState<readonly ModerationReport[]>([]);
-  const [reportStatus, setReportStatus] = useState<'open' | 'resolved' | 'dismissed'>('open');
+  const [reportStatus, setReportStatus] = useState<ReportStatus>('open');
   const [users, setUsers] = useState<readonly AdminUserRow[]>([]);
   const [userQuery, setUserQuery] = useState('');
   const [actions, setActions] = useState<readonly ModerationActionRow[]>([]);
@@ -101,7 +106,12 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
     setError(null);
     try {
       if (tab === 'overview' && roles.isAdmin) {
-        setStats(await adminDashboardStats());
+        const [nextStats, nextOverview] = await Promise.all([
+          adminDashboardStats(),
+          adminPlatformOverview(),
+        ]);
+        setStats(nextStats);
+        setOverview(nextOverview);
       } else if (tab === 'reports') {
         setReports(await listModerationReports(reportStatus, 100));
       } else if (tab === 'users' && roles.isAdmin) {
@@ -334,10 +344,22 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                 ['Hidden posts', stats.posts_hidden],
                 ['Comments', stats.comments_total],
                 ['Communities', stats.communities_total],
+                ['Pages', overview?.pages_total ?? '—'],
+                ['Groups', overview?.groups_total ?? '—'],
                 ['Active stories', stats.stories_active],
+                ['Shorts total', overview?.shorts_total ?? '—'],
+                ['Hidden shorts', overview?.shorts_hidden ?? '—'],
                 ['Messages', stats.messages_total],
                 ['Open reports', stats.reports_open],
+                ['Pending reports', overview?.reports_pending ?? '—'],
+                ['Under review', overview?.reports_under_review ?? '—'],
                 ['Total reports', stats.reports_total],
+                ['Pending verification', overview?.verification_pending ?? '—'],
+                ['Marketplace listings', overview?.marketplace_listings_total ?? '—'],
+                ['Active listings', overview?.marketplace_listings_active ?? '—'],
+                ['Jobs total', overview?.jobs_total ?? '—'],
+                ['Active jobs', overview?.jobs_active ?? '—'],
+                ['Job applications', overview?.job_applications_total ?? '—'],
               ].map(([label, value]) => (
                 <div
                   key={String(label)}
@@ -362,6 +384,21 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                   Generated {new Date(stats.generated_at).toLocaleString()}
                 </p>
               </div>
+              {overview && overview.recent_activity.length > 0 && (
+                <div className="rounded-xl border border-slate-200/80 bg-white/80 p-4 sm:col-span-3 dark:border-slate-800/80 dark:bg-slate-900/60">
+                  <p className="text-xs tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                    Recent activity
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                    {overview.recent_activity.slice(0, 10).map((entry) => (
+                      <li key={entry.id}>
+                        {formatRelativeTime(entry.created_at)} — {entry.action} ({entry.entity_type}
+                        ){entry.actor_username ? ` by @${entry.actor_username}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -376,13 +413,14 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
             <select
               id="report-status"
               value={reportStatus}
-              onChange={(event) =>
-                setReportStatus(event.target.value as 'open' | 'resolved' | 'dismissed')
-              }
+              onChange={(event) => setReportStatus(event.target.value as ReportStatus)}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
-              <option value="open">Open</option>
+              <option value="open">Open / Pending</option>
+              <option value="pending">Pending</option>
+              <option value="under_review">Under review</option>
               <option value="resolved">Resolved</option>
+              <option value="rejected">Rejected</option>
               <option value="dismissed">Dismissed</option>
             </select>
             <button type="button" onClick={() => void loadTab()} className={btnSecondary}>
@@ -431,7 +469,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    {report.status === 'open' && (
+                    {['open', 'pending', 'under_review'].includes(report.status) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -444,14 +482,61 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                         Resolve…
                       </button>
                     )}
-                    {report.target_type === 'post' && (
+                    {report.status !== 'under_review' &&
+                      ['open', 'pending'].includes(report.status) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run('Report marked under review.', () =>
+                              moderateUpdateReportStatus(report.id, 'under_review'),
+                            )
+                          }
+                          className={btnSecondary}
+                        >
+                          Mark under review
+                        </button>
+                      )}
+                    {report.status !== 'rejected' &&
+                      ['open', 'pending', 'under_review'].includes(report.status) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run('Report rejected.', () =>
+                              moderateUpdateReportStatus(report.id, 'rejected'),
+                            )
+                          }
+                          className={btnSecondary}
+                        >
+                          Reject
+                        </button>
+                      )}
+                    {[
+                      'post',
+                      'comment',
+                      'story',
+                      'message',
+                      'page',
+                      'short',
+                      'marketplace_listing',
+                      'job',
+                    ].includes(report.target_type) && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() =>
-                          void run('Post hidden.', () =>
+                          void run('Content hidden.', () =>
                             moderateSetContentHidden(
-                              'post',
+                              report.target_type as
+                                | 'post'
+                                | 'comment'
+                                | 'story'
+                                | 'message'
+                                | 'page'
+                                | 'short'
+                                | 'marketplace_listing'
+                                | 'job',
                               report.target_id,
                               true,
                               'Hidden by moderator',
@@ -460,26 +545,7 @@ export function AdminPage({ currentUserId }: AdminPageProps) {
                         }
                         className={btnSecondary}
                       >
-                        Hide post
-                      </button>
-                    )}
-                    {report.target_type === 'comment' && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          void run('Comment hidden.', () =>
-                            moderateSetContentHidden(
-                              'comment',
-                              report.target_id,
-                              true,
-                              'Hidden by moderator',
-                            ),
-                          )
-                        }
-                        className={btnSecondary}
-                      >
-                        Hide comment
+                        Hide {report.target_type.replace('_', ' ')}
                       </button>
                     )}
                     {report.target_author_id && (

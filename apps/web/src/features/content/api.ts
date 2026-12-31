@@ -769,7 +769,14 @@ function safeExtension(file: File): string {
 }
 
 export type PublicBucket =
-  'posts' | 'post-videos' | 'stories' | 'community-media' | 'avatars' | 'covers';
+  | 'posts'
+  | 'post-videos'
+  | 'stories'
+  | 'community-media'
+  | 'avatars'
+  | 'covers'
+  | 'shorts'
+  | 'marketplace-media';
 
 export async function uploadPublicMedia(
   bucket: PublicBucket,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
 import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
+import { Modal } from '@/components/ui/Modal';
 import {
   alertClass,
   btnDanger,
@@ -51,6 +52,20 @@ import {
   validateSocialLinks,
   type SocialLink,
 } from '@/features/profile/socialLinks';
+import { reportContent, REPORT_REASONS } from '@/features/moderation/api';
+import {
+  cancelFriendRequest,
+  fetchFriendRequests,
+  fetchFriendStatus,
+  hideUser,
+  isUserHidden,
+  removeFriend,
+  respondFriendRequest,
+  sendFriendRequest,
+  unhideUser,
+  type FriendStatus,
+} from '@/features/relationships/api';
+import { copyShareLink } from '@/features/relationships/share';
 import { followUser, unfollowUser } from '@/features/social/api';
 import { errorMessage, formatCount } from '@/lib/format';
 import { navigate } from '@/lib/router';
@@ -490,6 +505,12 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
   const [status, setStatus] = useState<'none' | 'pending' | 'accepted'>('none');
   const [blocked, setBlocked] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [friendStatus, setFriendStatus] = useState<FriendStatus>('none');
+  const [hidden, setHidden] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadProfile = useCallback(async () => {
@@ -546,12 +567,16 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
       fetchFollowStatus(currentUserId, targetId),
       isBlockedByMe(currentUserId, targetId),
       isMutedByMe(currentUserId, targetId),
+      fetchFriendStatus(targetId),
+      isUserHidden(targetId),
     ])
-      .then(([nextStatus, nextBlocked, nextMuted]) => {
+      .then(([nextStatus, nextBlocked, nextMuted, nextFriend, nextHidden]) => {
         if (!cancelled) {
           setStatus(nextStatus);
           setBlocked(nextBlocked);
           setMuted(nextMuted);
+          setFriendStatus(nextFriend);
+          setHidden(nextHidden);
         }
       })
       .catch(() => undefined);
@@ -622,6 +647,63 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
           {error}
         </div>
       )}
+      {notice && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+        >
+          {notice}
+        </div>
+      )}
+      {reportOpen && (
+        <Modal open title={`Report @${profile.username}`} onClose={() => setReportOpen(false)}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act(async () => {
+                await reportContent('user', targetId, reportReason as never, reportDetails || null);
+                setReportOpen(false);
+                setReportDetails('');
+                setNotice('Report submitted for review.');
+              });
+            }}
+            className="space-y-3"
+          >
+            <label className="block">
+              <span className={labelClass}>Reason</span>
+              <select
+                value={reportReason}
+                onChange={(event) => setReportReason(event.target.value)}
+                className={inputClass}
+              >
+                {REPORT_REASONS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className={labelClass}>Additional details (optional)</span>
+              <textarea
+                value={reportDetails}
+                onChange={(event) => setReportDetails(event.target.value)}
+                rows={3}
+                maxLength={1000}
+                className={inputClass}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setReportOpen(false)} className={btnSecondary}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className={btnDanger}>
+                Submit report
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 dark:border-slate-800/80 dark:bg-slate-900/60">
         {profile.cover_url ? (
@@ -645,6 +727,42 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
                 </button>
               ) : (
                 <>
+                  <button
+                    type="button"
+                    disabled={busy || blocked}
+                    onClick={() =>
+                      void act(async () => {
+                        if (friendStatus === 'friends') {
+                          if (window.confirm('Remove this friend?')) {
+                            await removeFriend(targetId);
+                            setFriendStatus('none');
+                          }
+                        } else if (friendStatus === 'pending_out') {
+                          await cancelFriendRequest(targetId);
+                          setFriendStatus('none');
+                        } else if (friendStatus === 'pending_in') {
+                          const requests = await fetchFriendRequests();
+                          const request = requests.find((row) => row.requester_id === targetId);
+                          if (request) {
+                            await respondFriendRequest(request.id, true);
+                            setFriendStatus('friends');
+                          }
+                        } else {
+                          await sendFriendRequest(targetId);
+                          setFriendStatus('pending_out');
+                        }
+                      })
+                    }
+                    className={btnSecondary}
+                  >
+                    {friendStatus === 'friends'
+                      ? '✓ Friends'
+                      : friendStatus === 'pending_out'
+                        ? 'Friend requested'
+                        : friendStatus === 'pending_in'
+                          ? 'Accept friend request'
+                          : 'Add friend'}
+                  </button>
                   {status === 'none' && (
                     <button
                       type="button"
@@ -743,6 +861,47 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
                     className={btnSecondary}
                   >
                     {muted ? 'Unmute' : 'Mute'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        if (hidden) {
+                          await unhideUser(targetId);
+                          setHidden(false);
+                          setNotice('Account unhidden.');
+                        } else {
+                          await hideUser(targetId);
+                          setHidden(true);
+                          setNotice('Account hidden from your feeds and recommendations.');
+                        }
+                      })
+                    }
+                    className={btnSecondary}
+                  >
+                    {hidden ? 'Unhide' : 'Hide'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const url = await copyShareLink({ kind: 'profile', id: targetId });
+                        setNotice(`Profile link copied: ${url}`);
+                      })
+                    }
+                    className={btnSecondary}
+                  >
+                    Share
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setReportOpen(true)}
+                    className={btnSecondary}
+                  >
+                    Report
                   </button>
                 </>
               )}

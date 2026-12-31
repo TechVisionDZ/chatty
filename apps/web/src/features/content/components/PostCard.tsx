@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { ShareToChatButton } from '@/components/ShareToChatButton';
 import { Avatar } from '@/components/ui/Avatar';
 import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
 import { Modal } from '@/components/ui/Modal';
@@ -795,6 +796,12 @@ function PostBody({
           <button type="button" onClick={() => void copyShareLink()} className={btnSecondary}>
             Copy link
           </button>
+          <ShareToChatButton
+            currentUserId={currentUserId}
+            sharedType="post"
+            sharedId={post.id}
+            className={`${btnSecondary} w-full`}
+          />
         </div>
       </Modal>
 

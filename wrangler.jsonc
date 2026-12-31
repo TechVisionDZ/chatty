@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "chatty-web",
+  "name": "chatty",
   "compatibility_date": "2026-03-01",
   "assets": {
     "directory": "apps/web/dist",

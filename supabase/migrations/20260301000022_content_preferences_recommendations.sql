@@ -1047,7 +1047,8 @@ AS $$
         SELECT
             me.uid,
             COALESCE(cp.interests, '{}'::text[]) ||
-                COALESCE(cp.custom_interests, '{}'::text[]) AS all_interests
+                COALESCE(cp.custom_interests, '{}'::text[]) AS all_interests,
+            COALESCE(cp.prefer_diversity, TRUE) AS prefer_diversity
         FROM me
         LEFT JOIN chatty.content_preferences cp ON cp.user_id = me.uid
         WHERE me.uid IS NOT NULL

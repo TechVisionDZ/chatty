@@ -6,7 +6,12 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
 import { AuthScreen } from '@/features/auth';
 import { fetchMyRoles } from '@/features/profile/api';
-import { fetchPreferences, touchActivity } from '@/features/settings/api';
+import {
+  fetchPreferences,
+  presenceEnd,
+  presenceHeartbeat,
+  touchActivity,
+} from '@/features/settings/api';
 import { logger } from '@/lib/logger';
 import { useHashLocation } from '@/lib/router';
 import { supabase } from '@/lib/supabase';
@@ -17,7 +22,11 @@ import { ContentPreferencesPage } from '@/pages/ContentPreferencesPage';
 import { CommunityDetailPage } from '@/pages/CommunityDetailPage';
 import { ExplorePage } from '@/pages/ExplorePage';
 import { FeedPage } from '@/pages/FeedPage';
+import { FriendsPage } from '@/pages/FriendsPage';
+import { HashtagPage } from '@/pages/HashtagPage';
+import { JobsPage } from '@/pages/JobsPage';
 import { LegalPage } from '@/pages/LegalPage';
+import { MarketplacePage } from '@/pages/MarketplacePage';
 import { MessagesPage } from '@/pages/MessagesPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
 import { PageDetailPage } from '@/pages/PageDetailPage';
@@ -26,6 +35,7 @@ import { PostDetailPage } from '@/pages/PostDetailPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { SavedPage } from '@/pages/SavedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { ShortsPage } from '@/pages/ShortsPage';
 
 function AuthenticatedApp({ session }: { readonly session: Session }) {
   const userId = session.user.id;
@@ -52,6 +62,26 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     touchActivity().catch(() => undefined);
     return () => {
       cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    const sessionId = `web_${userId.slice(0, 8)}_${Math.random().toString(36).substring(2, 9)}`;
+    const sendHeartbeat = () => {
+      presenceHeartbeat(sessionId, 'web').catch(() => undefined);
+    };
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 45000);
+
+    const handleUnload = () => {
+      presenceEnd(sessionId).catch(() => undefined);
+    };
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('beforeunload', handleUnload);
+      presenceEnd(sessionId).catch(() => undefined);
     };
   }, [userId]);
 
@@ -85,6 +115,22 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     );
   } else if (first === 'messages') {
     page = <MessagesPage currentUserId={userId} conversationId={second} />;
+  } else if (first === 'shorts') {
+    page = (
+      <ShortsPage
+        currentUserId={userId}
+        focusShortId={second}
+        hashtag={location.query.get('tag')}
+      />
+    );
+  } else if (first === 'hashtag' && second) {
+    page = <HashtagPage key={second} currentUserId={userId} tag={decodeURIComponent(second)} />;
+  } else if (first === 'marketplace') {
+    page = <MarketplacePage currentUserId={userId} listingId={second} />;
+  } else if (first === 'jobs') {
+    page = <JobsPage currentUserId={userId} jobId={second} />;
+  } else if (first === 'friends') {
+    page = <FriendsPage currentUserId={userId} />;
   } else if (first === 'communities') {
     page = <CommunitiesPage currentUserId={userId} />;
   } else if (first === 'c' && second) {

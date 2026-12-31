@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chatty.techvisiondz.com.feature.explore.presentation.HashtagRoute
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.designsystem.theme.GlobalSocialNetworkTheme
@@ -55,6 +57,9 @@ import chatty.techvisiondz.com.feature.communities.presentation.CommunityDetailR
 import chatty.techvisiondz.com.feature.compose.presentation.ComposeRoute
 import chatty.techvisiondz.com.feature.explore.presentation.ExploreRoute
 import chatty.techvisiondz.com.feature.feed.presentation.FeedRoute
+import chatty.techvisiondz.com.feature.friends.presentation.FriendsRoute
+import chatty.techvisiondz.com.feature.jobs.presentation.JobsRoute
+import chatty.techvisiondz.com.feature.marketplace.presentation.MarketplaceRoute
 import chatty.techvisiondz.com.feature.messages.presentation.ChatRoute
 import chatty.techvisiondz.com.feature.messages.presentation.MessagesRoute
 import chatty.techvisiondz.com.feature.moderation.presentation.ModerationRoute
@@ -71,6 +76,7 @@ import chatty.techvisiondz.com.feature.settings.presentation.PermissionsScreen
 import chatty.techvisiondz.com.feature.settings.presentation.PrivacyPolicyScreen
 import chatty.techvisiondz.com.feature.settings.presentation.SettingsRoute
 import chatty.techvisiondz.com.feature.settings.presentation.TermsScreen
+import chatty.techvisiondz.com.feature.shorts.presentation.ShortsRoute
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -112,6 +118,10 @@ sealed interface ChattyScreen {
     data class Profile(val userId: String) : ChattyScreen
     data object Notifications : ChattyScreen
     data object Saved : ChattyScreen
+    data class Shorts(val hashtag: String? = null, val shortId: String? = null) : ChattyScreen
+    data class Marketplace(val listingId: String? = null) : ChattyScreen
+    data class Jobs(val jobId: String? = null) : ChattyScreen
+    data object Friends : ChattyScreen
     data class PostDetail(val postId: String) : ChattyScreen
     data class Chat(val conversationId: String) : ChattyScreen
     data class CommunityDetail(val communityId: String) : ChattyScreen
@@ -121,6 +131,7 @@ sealed interface ChattyScreen {
     data class Legal(val doc: String) : ChattyScreen
     data object Permissions : ChattyScreen
     data object About : ChattyScreen
+    data class Hashtag(val tag: String) : ChattyScreen
 }
 
 private data class DrawerDestination(
@@ -135,6 +146,32 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
     val current = stack.last()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val repo = remember { chatty.techvisiondz.com.core.data.ChattyRepository() }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val sessionId = remember(userId) { "android_${userId.take(8)}_${java.util.UUID.randomUUID().toString().take(8)}" }
+
+    androidx.compose.runtime.DisposableEffect(userId, sessionId, lifecycleOwner) {
+        var isResumed = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            isResumed = event.targetState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        val job = scope.launch {
+            while (true) {
+                if (isResumed) {
+                    runCatching { repo.presenceHeartbeat(sessionId, "android") }
+                }
+                kotlinx.coroutines.delay(45_000L)
+            }
+        }
+
+        onDispose {
+            job.cancel()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            scope.launch { runCatching { repo.presenceEnd(sessionId) } }
+        }
+    }
 
     fun navigate(screen: ChattyScreen) {
         stack.add(screen)
@@ -159,9 +196,13 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
 
     val destinations = listOf(
         DrawerDestination(ChattyScreen.Explore, "Explore", Icons.Filled.Explore),
+        DrawerDestination(ChattyScreen.Shorts(), "Shorts", Icons.Filled.Explore),
         DrawerDestination(ChattyScreen.Messages, "Messages", Icons.Filled.ChatBubble),
+        DrawerDestination(ChattyScreen.Friends, "Friends", Icons.Filled.Groups),
         DrawerDestination(ChattyScreen.Communities, "Groups", Icons.Filled.Groups),
         DrawerDestination(ChattyScreen.Pages, "Pages", Icons.Filled.Pages),
+        DrawerDestination(ChattyScreen.Marketplace(), "Marketplace", Icons.Filled.Bookmarks),
+        DrawerDestination(ChattyScreen.Jobs(), "Jobs", Icons.Filled.Pages),
         DrawerDestination(ChattyScreen.Notifications, "Notifications", Icons.Filled.Notifications),
         DrawerDestination(ChattyScreen.Saved, "Saved", Icons.Filled.Bookmarks),
         DrawerDestination(ChattyScreen.Settings, "Settings", Icons.Filled.Settings),
@@ -185,7 +226,10 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                     destinations.forEach { destination ->
                         val selected = current == destination.screen ||
                             (destination.screen == ChattyScreen.Communities && current is ChattyScreen.CommunityDetail) ||
-                            (destination.screen == ChattyScreen.Pages && current is ChattyScreen.PageDetail)
+                            (destination.screen == ChattyScreen.Pages && current is ChattyScreen.PageDetail) ||
+                            (destination.screen is ChattyScreen.Shorts && current is ChattyScreen.Shorts) ||
+                            (destination.screen is ChattyScreen.Marketplace && current is ChattyScreen.Marketplace) ||
+                            (destination.screen is ChattyScreen.Jobs && current is ChattyScreen.Jobs)
                         NavigationDrawerItem(
                             label = { Text(destination.label, maxLines = 1) },
                             icon = { Icon(destination.icon, contentDescription = destination.label) },
@@ -243,6 +287,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
                             onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
                             onOpenPage = { navigate(ChattyScreen.PageDetail(it)) },
+                            onOpenHashtag = { navigate(ChattyScreen.Hashtag(it)) },
                             onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
                         )
                         is ChattyScreen.Compose -> ComposeRoute(
@@ -296,6 +341,40 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             conversationId = current.conversationId,
                             viewerId = userId,
                             onBack = { back() },
+                            onOpenShared = { sharedType, sharedId ->
+                                when (sharedType) {
+                                    "post" -> navigate(ChattyScreen.PostDetail(sharedId))
+                                    "short" -> navigate(ChattyScreen.Shorts(shortId = sharedId))
+                                    "marketplace_listing" -> navigate(ChattyScreen.Marketplace(sharedId))
+                                    "job" -> navigate(ChattyScreen.Jobs(sharedId))
+                                }
+                            },
+                        )
+                        is ChattyScreen.Shorts -> ShortsRoute(
+                            viewerId = userId,
+                            hashtag = current.hashtag,
+                            focusShortId = current.shortId,
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onBack = if (stack.size > 1) ({ back() }) else null,
+                        )
+                        is ChattyScreen.Marketplace -> MarketplaceRoute(
+                            viewerId = userId,
+                            focusListingId = current.listingId,
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onOpenConversation = { id, _ -> navigate(ChattyScreen.Chat(id)) },
+                            onBack = if (stack.size > 1) ({ back() }) else null,
+                        )
+                        is ChattyScreen.Jobs -> JobsRoute(
+                            viewerId = userId,
+                            focusJobId = current.jobId,
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onOpenConversation = { id, _ -> navigate(ChattyScreen.Chat(id)) },
+                            onBack = if (stack.size > 1) ({ back() }) else null,
+                        )
+                        ChattyScreen.Friends -> FriendsRoute(
+                            viewerId = userId,
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onBack = if (stack.size > 1) ({ back() }) else null,
                         )
                         is ChattyScreen.PageDetail -> PageDetailRoute(
                             pageId = current.pageId,
@@ -346,6 +425,15 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                         }
                         ChattyScreen.Permissions -> PermissionsScreen(onBack = { back() })
                         ChattyScreen.About -> AboutScreen(onBack = { back() })
+                        is ChattyScreen.Hashtag -> HashtagRoute(
+                            viewerId = userId,
+                            tag = current.tag,
+                            onOpenPost = { navigate(ChattyScreen.PostDetail(it.id)) },
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onOpenShort = { navigate(ChattyScreen.Shorts(shortId = it)) },
+                            onHashtagClick = { navigate(ChattyScreen.Hashtag(it)) },
+                            onBack = { back() }
+                        )
                     }
                 }
             }

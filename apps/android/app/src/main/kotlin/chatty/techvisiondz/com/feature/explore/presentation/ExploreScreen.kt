@@ -290,6 +290,7 @@ fun ExploreRoute(
     onOpenProfile: (String) -> Unit,
     onOpenCommunity: (String) -> Unit,
     onOpenPage: (String) -> Unit = {},
+    onOpenHashtag: (String) -> Unit = {},
     onQuote: (String) -> Unit,
     viewModel: ExploreViewModel = viewModel(key = "explore-$viewerId") { ExploreViewModel(viewerId) },
 ) {
@@ -299,11 +300,12 @@ fun ExploreRoute(
         viewerId = viewerId,
         onQueryChange = viewModel::updateQuery,
         onSearch = viewModel::search,
-        onSearchTag = viewModel::searchTag,
+        onSearchTag = { tag -> onOpenHashtag(tag) },
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenCommunity = onOpenCommunity,
         onOpenPage = onOpenPage,
+        onOpenHashtag = onOpenHashtag,
         onQuote = onQuote,
         onToggleFollow = viewModel::toggleFollow,
         onSuggestedFollow = viewModel::toggleSuggestedFollow,
@@ -328,6 +330,7 @@ fun ExploreScreen(
     onOpenProfile: (String) -> Unit,
     onOpenCommunity: (String) -> Unit,
     onOpenPage: (String) -> Unit = {},
+    onOpenHashtag: (String) -> Unit = {},
     onQuote: (String) -> Unit,
     onToggleFollow: (SearchUserRow) -> Unit,
     onSuggestedFollow: (SuggestedUser) -> Unit,
@@ -428,6 +431,7 @@ fun ExploreScreen(
                             onQuote = { onQuote(it.id) },
                             onComment = { onOpenPost(it.id) },
                             onReport = { reportTarget = it },
+                            onHashtagClick = onOpenHashtag,
                         ),
                     )
                 }

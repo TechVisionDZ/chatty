@@ -28,7 +28,9 @@ export interface ConversationMember {
   readonly user: MemberSummary;
 }
 
-export type MessageType = 'text' | 'image' | 'video' | 'file';
+export type MessageType = 'text' | 'image' | 'video' | 'file' | 'shared';
+
+export type SharedMessageType = 'post' | 'short' | 'marketplace_listing' | 'job';
 
 export interface MessageItem {
   readonly id: string;
@@ -41,6 +43,8 @@ export interface MessageItem {
   readonly attachment_name: string | null;
   readonly attachment_size: number | null;
   readonly attachment_mime: string | null;
+  readonly shared_type: SharedMessageType | null;
+  readonly shared_id: string | null;
   readonly reply_to_id: string | null;
   readonly is_hidden: boolean;
   readonly created_at: string;
@@ -101,6 +105,8 @@ interface MessageRow {
   readonly attachment_name: string | null;
   readonly attachment_size: number | null;
   readonly attachment_mime: string | null;
+  readonly shared_type: SharedMessageType | null;
+  readonly shared_id: string | null;
   readonly reply_to_id: string | null;
   readonly is_hidden: boolean;
   readonly created_at: string;
@@ -425,4 +431,56 @@ export async function setConversationMemberRole(
     p_role: role,
   });
   throwIfError(error);
+}
+
+export async function sendSharedMessage(
+  conversationId: string,
+  senderId: string,
+  sharedType: SharedMessageType,
+  sharedId: string,
+  caption = '',
+): Promise<void> {
+  const { error } = await supabase.from('messages').insert({
+    conversation_id: conversationId,
+    sender_id: senderId,
+    content: caption.trim(),
+    message_type: 'shared',
+    shared_type: sharedType,
+    shared_id: sharedId,
+  });
+  throwIfError(error);
+}
+
+export async function setTyping(conversationId: string, isTyping: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_typing', {
+    p_conversation_id: conversationId,
+    p_is_typing: isTyping,
+  });
+  throwIfError(error);
+}
+
+export async function markConversationDelivered(conversationId: string): Promise<number> {
+  const { data, error } = await supabase.rpc('mark_conversation_delivered', {
+    p_conversation_id: conversationId,
+  });
+  throwIfError(error);
+  return typeof data === 'number' ? data : 0;
+}
+
+export async function getTypingUsers(conversationId: string): Promise<string[]> {
+  const { data, error } = await supabase
+    .from('conversation_typing')
+    .select('user_id, updated_at')
+    .eq('conversation_id', conversationId);
+  throwIfError(error);
+  const cutoff = Date.now() - 10_000;
+  return ((data ?? []) as unknown as { user_id: string; updated_at: string }[])
+    .filter((row) => new Date(row.updated_at).getTime() >= cutoff)
+    .map((row) => row.user_id);
+}
+
+export async function getUserPresence(userId: string): Promise<string | null> {
+  const { data, error } = await supabase.rpc('get_user_presence', { p_user_id: userId });
+  throwIfError(error);
+  return typeof data === 'string' ? data : null;
 }

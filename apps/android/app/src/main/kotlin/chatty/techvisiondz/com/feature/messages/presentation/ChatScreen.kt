@@ -2,6 +2,7 @@ package chatty.techvisiondz.com.feature.messages.presentation
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +62,7 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val message: String? = null,
     val editingMessageId: String? = null,
+    val typingUsers: List<String> = emptyList(),
 )
 
 class ChatViewModel(
@@ -71,6 +73,7 @@ class ChatViewModel(
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
     private var loadedOnce = false
+    private var lastTypingAt = 0L
 
     init {
         refresh(showLoading = true)
@@ -82,8 +85,9 @@ class ChatViewModel(
             runCatching {
                 val conversation = repo.listConversations(viewerId).firstOrNull { it.id == conversationId }
                 val messages = repo.getMessages(conversationId)
-                conversation to messages
-            }.onSuccess { (conversation, messages) ->
+                val typing = runCatching { repo.getTypingUsers(conversationId) }.getOrDefault(emptyList())
+                Triple(conversation, messages, typing)
+            }.onSuccess { (conversation, messages, typing) ->
                 val existing = _uiState.value.attachmentUrls.toMutableMap()
                 val newPaths = messages.mapNotNull { it.attachmentPath }.filter { it !in existing }
                 newPaths.forEach { path ->
@@ -97,11 +101,13 @@ class ChatViewModel(
                         attachmentUrls = existing,
                         isLoading = false,
                         message = null,
+                        typingUsers = typing.filter { it != viewerId },
                     )
                 }
+                runCatching { repo.markConversationDelivered(conversationId) }
+                runCatching { repo.markConversationRead(conversationId) }
                 if (!loadedOnce) {
                     loadedOnce = true
-                    runCatching { repo.markConversationRead(conversationId) }
                     if (showLoading) runCatching { repo.touchActivity() }
                 }
             }.onFailure { cause ->
@@ -119,6 +125,7 @@ class ChatViewModel(
         _uiState.update { it.copy(isSending = true) }
         viewModelScope.launch {
             runCatching {
+                runCatching { repo.setTyping(conversationId, false) }
                 if (editing != null) repo.editMessage(editing, trimmed) else repo.sendMessage(conversationId, viewerId, trimmed)
             }.onSuccess {
                 _uiState.update { it.copy(isSending = false, editingMessageId = null) }
@@ -135,6 +142,26 @@ class ChatViewModel(
     }
 
     fun cancelEditing() = _uiState.update { it.copy(editingMessageId = null) }
+
+    fun notifyTyping() {
+        val now = System.currentTimeMillis()
+        if (now - lastTypingAt < 3000) return
+        lastTypingAt = now
+        viewModelScope.launch { runCatching { repo.setTyping(conversationId, true) } }
+    }
+
+    fun sendShared(sharedType: String, sharedId: String, caption: String, onSent: () -> Unit) {
+        _uiState.update { it.copy(isSending = true) }
+        viewModelScope.launch {
+            runCatching { repo.sendSharedMessage(conversationId, viewerId, sharedType, sharedId, caption) }
+                .onSuccess {
+                    _uiState.update { it.copy(isSending = false) }
+                    onSent()
+                    refresh()
+                }
+                .onFailure { cause -> _uiState.update { it.copy(isSending = false, message = cause.userMessage()) } }
+        }
+    }
 
     fun sendAttachment(name: String, mime: String, bytes: ByteArray, caption: String, onSent: () -> Unit) {
         if (_uiState.value.isSending) return
@@ -194,6 +221,7 @@ fun ChatRoute(
     conversationId: String,
     viewerId: String,
     onBack: () -> Unit,
+    onOpenShared: (String, String) -> Unit = { _, _ -> },
     viewModel: ChatViewModel = viewModel(key = "chat-$conversationId-$viewerId") {
         ChatViewModel(conversationId, viewerId)
     },
@@ -217,6 +245,8 @@ fun ChatRoute(
         onBack = onBack,
         onRefresh = { viewModel.refresh() },
         onSend = viewModel::send,
+        onTyping = viewModel::notifyTyping,
+        onOpenShared = onOpenShared,
         onPickAttachment = { attachmentPicker.launch("*/*") },
         onEditMessage = viewModel::startEditing,
         onCancelEdit = viewModel::cancelEditing,
@@ -234,6 +264,8 @@ fun ChatScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSend: (String, () -> Unit) -> Unit,
+    onTyping: () -> Unit,
+    onOpenShared: (String, String) -> Unit,
     onPickAttachment: () -> Unit,
     onEditMessage: (Message) -> Unit,
     onCancelEdit: () -> Unit,
@@ -295,6 +327,14 @@ fun ChatScreen(
                             if (deleted) {
                                 Text("Message deleted", style = MaterialTheme.typography.bodySmall)
                             } else {
+                                if (message.messageType == "shared" && message.sharedType != null && message.sharedId != null) {
+                                    Text(
+                                        text = "View shared ${message.sharedType.replace('_', ' ')}",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable { onOpenShared(message.sharedType, message.sharedId) },
+                                    )
+                                }
                                 if (message.content.isNotBlank()) Text(message.content)
                                 val path = message.attachmentPath
                                 if (path != null) {
@@ -340,6 +380,14 @@ fun ChatScreen(
                 }
             }
         }
+        if (state.typingUsers.isNotEmpty()) {
+            Text(
+                text = "${state.typingUsers.size} participant(s) typing…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
+        }
         if (state.editingMessageId != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -357,7 +405,10 @@ fun ChatScreen(
             OutlinedButton(onClick = onPickAttachment, enabled = !state.isSending) { Text("Attach") }
             OutlinedTextField(
                 value = input,
-                onValueChange = { input = it.take(4000) },
+                onValueChange = {
+                    input = it.take(4000)
+                    if (input.isNotBlank()) onTyping()
+                },
                 label = { Text("Write a message…") },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,

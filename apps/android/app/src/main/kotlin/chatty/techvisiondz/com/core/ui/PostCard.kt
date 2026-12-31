@@ -17,6 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +40,8 @@ data class PostActions(
     val onReport: (Post) -> Unit = {},
     val onDelete: ((Post) -> Unit)? = null,
     val onFeedback: ((Post, String) -> Unit)? = null,
+    val onShareToChat: ((Post) -> Unit)? = null,
+    val onHashtagClick: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -45,6 +51,7 @@ fun PostCard(
     actions: PostActions,
     modifier: Modifier = Modifier,
 ) {
+    var shareTarget by remember { mutableStateOf<Post?>(null) }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -127,11 +134,21 @@ fun PostCard(
             }
 
             val displayed = if (post.visibility == "community" && post.content.isBlank()) post else post
-            Text(
-                text = displayed.content,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.clickable { actions.onOpen(displayed) },
-            )
+            if (actions.onHashtagClick != null) {
+                HashtagText(
+                    text = displayed.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    onHashtagClick = actions.onHashtagClick!!,
+                    modifier = Modifier.clickable { actions.onOpen(displayed) }
+                )
+            } else {
+                Text(
+                    text = displayed.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.clickable { actions.onOpen(displayed) },
+                )
+            }
 
             post.location?.let {
                 Text("Location: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -189,6 +206,14 @@ fun PostCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 TextButton(onClick = { actions.onQuote(post) }) { Text("Quote") }
+                if (actions.onShareToChat != null || viewerId != null) {
+                    TextButton(
+                        onClick = {
+                            val share = actions.onShareToChat
+                            if (share != null) share(post) else shareTarget = post
+                        },
+                    ) { Text("Share to chat") }
+                }
                 TextButton(onClick = { actions.onReport(post) }) { Text("Report") }
                 if (viewerId != null && post.authorId == viewerId && actions.onDelete != null) {
                     TextButton(onClick = { actions.onDelete.invoke(post) }) { Text("Delete") }
@@ -217,6 +242,15 @@ fun PostCard(
                 }
             }
         }
+    }
+    val target = shareTarget
+    if (target != null && viewerId != null) {
+        ShareToChatDialog(
+            viewerId = viewerId,
+            sharedType = "post",
+            sharedId = if (target.repostOf != null && target.content.isBlank() && target.repost != null) target.repost.id else target.id,
+            onDismiss = { shareTarget = null },
+        )
     }
 }
 

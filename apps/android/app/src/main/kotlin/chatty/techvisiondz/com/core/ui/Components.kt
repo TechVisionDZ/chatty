@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Verified
@@ -303,13 +306,19 @@ fun LabeledCheckbox(label: String, checked: Boolean, onCheckedChange: (Boolean) 
 
 val ReportReasons = listOf(
     "spam" to "Spam",
-    "harassment" to "Harassment",
-    "hate" to "Hate",
-    "violence" to "Violence",
+    "harassment" to "Harassment or Bullying",
+    "hate" to "Hate speech",
+    "fake_account" to "Fake account",
+    "impersonation" to "Impersonation",
+    "inappropriate_content" to "Inappropriate content",
     "sexual" to "Sexual content",
+    "violence" to "Violence or threats",
+    "threats" to "Threats",
+    "scam" to "Scam or fraud",
+    "fraud" to "Fraud",
+    "ip_violation" to "Intellectual property violation",
     "self_harm" to "Self harm",
     "misinformation" to "Misinformation",
-    "impersonation" to "Impersonation",
     "other" to "Other",
 )
 
@@ -325,7 +334,10 @@ fun ReportDialog(
         onDismissRequest = onDismiss,
         title = { Text("Report $targetLabel") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 ReportReasons.forEach { (value, label) ->
                     Row(
                         modifier = Modifier

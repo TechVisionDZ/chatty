@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { ShareToChatButton } from '@/components/ShareToChatButton';
 import { Avatar } from '@/components/ui/Avatar';
 import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
 import { Modal } from '@/components/ui/Modal';
@@ -29,6 +30,8 @@ import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/mod
 import { recordContentFeedback, type FeedbackType } from '@/features/recommendations/api';
 import { errorMessage, formatCount, formatRelativeTime } from '@/lib/format';
 import { navigate } from '@/lib/router';
+
+import { HashtagText } from './HashtagText';
 
 interface PostCardProps {
   readonly post: Post;
@@ -430,7 +433,7 @@ function PostBody({
       ) : (
         post.content && (
           <p className="text-[15px] leading-relaxed break-words whitespace-pre-wrap text-slate-800 dark:text-slate-100">
-            {post.content}
+            <HashtagText text={post.content} />
           </p>
         )
       )}
@@ -795,6 +798,12 @@ function PostBody({
           <button type="button" onClick={() => void copyShareLink()} className={btnSecondary}>
             Copy link
           </button>
+          <ShareToChatButton
+            currentUserId={currentUserId}
+            sharedType="post"
+            sharedId={post.id}
+            className={`${btnSecondary} w-full`}
+          />
         </div>
       </Modal>
 
@@ -859,7 +868,7 @@ function QuotedPreview({ post }: { readonly post: Post }) {
       </span>
       {post.content && (
         <span className="line-clamp-4 block text-sm whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-          {post.content}
+          <HashtagText text={post.content} />
         </span>
       )}
       {post.media[0] && post.media[0].media_type === 'image' && (

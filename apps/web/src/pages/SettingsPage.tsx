@@ -594,10 +594,6 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             <dt className="text-slate-500 dark:text-slate-400">Developer:</dt>
             <dd>{APP_INFO.publisher}</dd>
           </div>
-          <div className="flex gap-2">
-            <dt className="text-slate-500 dark:text-slate-400">Owner:</dt>
-            <dd>{APP_INFO.owner}</dd>
-          </div>
         </dl>
         <div className="flex flex-wrap gap-3 text-sm">
           <a
@@ -616,23 +612,6 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
           >
             Support
           </a>
-          <button
-            type="button"
-            onClick={() => navigate('legal/privacy')}
-            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
-          >
-            Privacy Policy
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('legal/terms')}
-            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
-          >
-            Terms of Service
-          </button>
-          <span className="text-slate-500 dark:text-slate-400">
-            Open-source licences: React, Vite, Tailwind CSS, Supabase (MIT / Apache-2.0)
-          </span>
         </div>
       </section>
 

@@ -42,6 +42,15 @@ import {
   type VerificationRequest,
 } from '@/features/profile/api';
 import { VerificationWizard } from '@/features/profile/VerificationWizard';
+import {
+  MAX_SOCIAL_LINKS,
+  MAX_SOCIAL_PLATFORM_LENGTH,
+  MAX_SOCIAL_URL_LENGTH,
+  SOCIAL_LINK_SUGGESTIONS,
+  normalizeSocialLinks,
+  validateSocialLinks,
+  type SocialLink,
+} from '@/features/profile/socialLinks';
 import { followUser, unfollowUser } from '@/features/social/api';
 import { errorMessage, formatCount } from '@/lib/format';
 import { navigate } from '@/lib/router';
@@ -87,13 +96,9 @@ function ProfileEditor({
     return initial;
   });
   const [privacy, setPrivacy] = useState<PrivacySettings>(profile.privacy_settings ?? {});
-  const [socialLinks, setSocialLinks] = useState<Record<string, string>>({
-    facebook: profile.social_links?.facebook ?? '',
-    x: profile.social_links?.x ?? '',
-    instagram: profile.social_links?.instagram ?? '',
-    linkedin: profile.social_links?.linkedin ?? '',
-    youtube: profile.social_links?.youtube ?? '',
-  });
+  const [socialLinks, setSocialLinks] = useState<SocialLink[]>(() =>
+    normalizeSocialLinks(profile.social_links).map((link) => ({ ...link })),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,6 +112,11 @@ function ProfileEditor({
     }
     if (website.trim() && !/^https?:\/\/\S+$/i.test(website.trim())) {
       setError('Website must start with http:// or https://');
+      return;
+    }
+    const validatedLinks = validateSocialLinks(socialLinks);
+    if (!validatedLinks.ok) {
+      setError(validatedLinks.error);
       return;
     }
     setBusy(true);
@@ -134,11 +144,7 @@ function ProfileEditor({
           .split(',')
           .map((item) => item.trim())
           .filter((item) => item.length > 0),
-        social_links: Object.fromEntries(
-          Object.entries(socialLinks)
-            .map(([key, value]) => [key, (value ?? '').trim()] as const)
-            .filter(([, value]) => value.length > 0),
-        ),
+        social_links: validatedLinks.links,
         privacy_settings: privacy,
       };
       onSaved(await updateMyProfile(profile.id, patch));
@@ -299,29 +305,87 @@ function ProfileEditor({
             </div>
           ))}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(
-            [
-              ['facebook', 'Facebook'],
-              ['x', 'X / Twitter'],
-              ['instagram', 'Instagram'],
-              ['linkedin', 'LinkedIn'],
-              ['youtube', 'YouTube'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="block">
-              <span className={labelClass}>{label}</span>
-              <input
-                type="url"
-                value={socialLinks[key] ?? ''}
-                onChange={(event) =>
-                  setSocialLinks((previous) => ({ ...previous, [key]: event.target.value }))
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className={labelClass}>Social links</span>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Add any platform or website. Up to {MAX_SOCIAL_LINKS} links.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy || socialLinks.length >= MAX_SOCIAL_LINKS}
+              onClick={() => setSocialLinks((previous) => [...previous, { platform: '', url: '' }])}
+              className={btnSecondary}
+            >
+              Add link
+            </button>
+          </div>
+          {socialLinks.length === 0 && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              No social links yet. Use Add link to add one.
+            </p>
+          )}
+          {socialLinks.map((link, index) => (
+            <div
+              key={index}
+              className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end"
+            >
+              <label className="block">
+                <span className={labelClass}>Platform</span>
+                <input
+                  list="social-platform-suggestions"
+                  value={link.platform}
+                  onChange={(event) =>
+                    setSocialLinks((previous) =>
+                      previous.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, platform: event.target.value } : item,
+                      ),
+                    )
+                  }
+                  maxLength={MAX_SOCIAL_PLATFORM_LENGTH}
+                  placeholder="e.g. Instagram"
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>URL</span>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={link.url}
+                  onChange={(event) =>
+                    setSocialLinks((previous) =>
+                      previous.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, url: event.target.value } : item,
+                      ),
+                    )
+                  }
+                  maxLength={MAX_SOCIAL_URL_LENGTH}
+                  placeholder="https://…"
+                  className={inputClass}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  setSocialLinks((previous) =>
+                    previous.filter((_, itemIndex) => itemIndex !== index),
+                  )
                 }
-                placeholder="https://…"
-                className={inputClass}
-              />
-            </label>
+                className={btnSecondary}
+              >
+                Remove
+              </button>
+            </div>
           ))}
+          <datalist id="social-platform-suggestions">
+            {SOCIAL_LINK_SUGGESTIONS.map((platform) => (
+              <option key={platform} value={platform} />
+            ))}
+          </datalist>
         </div>
       </fieldset>
       <div className="flex flex-wrap gap-4 text-sm">
@@ -383,24 +447,21 @@ function ProfileDetails({
           </div>
         );
       })}
-      {profile.social_links &&
-        Object.entries(profile.social_links).map(([platform, url]) =>
-          url ? (
-            <div key={platform} className="flex gap-2">
-              <dt className="text-slate-500 capitalize dark:text-slate-400">{platform}:</dt>
-              <dd>
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
-                >
-                  {url}
-                </a>
-              </dd>
-            </div>
-          ) : null,
-        )}
+      {normalizeSocialLinks(profile.social_links).map((link) => (
+        <div key={`${link.platform}-${link.url}`} className="flex gap-2">
+          <dt className="text-slate-500 dark:text-slate-400">{link.platform}:</dt>
+          <dd className="min-w-0 break-all">
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+            >
+              {link.url}
+            </a>
+          </dd>
+        </div>
+      ))}
     </dl>
   );
 }

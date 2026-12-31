@@ -370,7 +370,6 @@ fun AboutScreen(onBack: () -> Unit) {
                 contentDescription = "Chatty",
                 modifier = Modifier.size(88.dp),
             )
-            Text("Chatty", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "Chatty is a modern social network for sharing posts, stories, pages and groups " +
@@ -379,16 +378,10 @@ fun AboutScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text("Developer: TECH VISION DZ", style = MaterialTheme.typography.bodyMedium)
-            Text("Owned by Younes Meliani", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { openUrl(WEBSITE_URL) }) { Text("Website") }
                 TextButton(onClick = { openUrl(SUPPORT_URL) }) { Text("Support") }
             }
-            Text(
-                "Open-source licences: Kotlin, Jetpack Compose, Material 3, Supabase-kt, Coil, Ktor (Apache-2.0 / MIT).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

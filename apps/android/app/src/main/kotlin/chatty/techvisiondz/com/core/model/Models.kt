@@ -86,6 +86,11 @@ data class Story(
     val seen: Boolean,
 )
 
+data class SocialLink(
+    val platform: String,
+    val url: String,
+)
+
 data class ProfileDetail(
     val id: String,
     val username: String,
@@ -103,6 +108,7 @@ data class ProfileDetail(
     val followersCount: Int,
     val followingCount: Int,
     val createdAt: String,
+    val socialLinks: List<SocialLink> = emptyList(),
 )
 
 data class SearchUserRow(

@@ -7,6 +7,7 @@ import chatty.techvisiondz.com.core.model.FollowListUser
 import chatty.techvisiondz.com.core.model.FollowRequest
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.ProfileDetail
+import chatty.techvisiondz.com.core.model.SocialLink
 import chatty.techvisiondz.com.core.model.VerificationApplication
 import chatty.techvisiondz.com.core.ui.extensionForMime
 import chatty.techvisiondz.com.core.util.userMessage
@@ -221,6 +222,7 @@ class UserProfileViewModel(
         location: String,
         locationVisible: Boolean,
         isPrivate: Boolean,
+        socialLinks: List<SocialLink>,
     ) = act {
         repo.updateProfile(
             userId = viewerId,
@@ -230,6 +232,7 @@ class UserProfileViewModel(
             location = location.trim(),
             locationVisible = locationVisible,
             isPrivate = isPrivate,
+            socialLinks = socialLinks,
         )
         _uiState.update { it.copy(message = "Profile updated.") }
         load()

@@ -20,6 +20,7 @@ import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.PostMedia
 import chatty.techvisiondz.com.core.model.ProfileDetail
 import chatty.techvisiondz.com.core.model.SearchUserRow
+import chatty.techvisiondz.com.core.model.SocialLink
 import chatty.techvisiondz.com.core.model.Story
 import chatty.techvisiondz.com.core.model.SuggestedUser
 import chatty.techvisiondz.com.core.model.TrendingTag
@@ -33,6 +34,7 @@ import chatty.techvisiondz.com.core.util.int
 import chatty.techvisiondz.com.core.util.int
 import chatty.techvisiondz.com.core.util.parseJsonArray
 import chatty.techvisiondz.com.core.util.parseScalarString
+import chatty.techvisiondz.com.core.util.SocialLinks
 import chatty.techvisiondz.com.core.util.str
 import chatty.techvisiondz.com.core.util.strOrNull
 import io.github.jan.supabase.postgrest.postgrest
@@ -94,7 +96,12 @@ class ChattyRepository {
             filter { eq("id", userId) }
             limit(1)
         }
-        return parseJsonArray(result.data).firstOrNull()?.toProfileDetail()
+        val row = parseJsonArray(result.data).firstOrNull() ?: return null
+        val linkRows = runCatching {
+            rpcArray("get_profile_social_links", buildJsonObject { put("p_user_id", userId) })
+        }.getOrDefault(emptyList())
+        val links = SocialLinks.parse(linkRows.firstOrNull()?.get("social_links"))
+        return row.toProfileDetail(links)
     }
 
     suspend fun fetchMyProfile(): ProfileDetail? {
@@ -112,6 +119,7 @@ class ChattyRepository {
         isPrivate: Boolean? = null,
         avatarUrl: String? = null,
         coverUrl: String? = null,
+        socialLinks: List<SocialLink>? = null,
     ) {
         postgrest.from("chatty", "profiles").update(
             buildJsonObject {
@@ -123,6 +131,16 @@ class ChattyRepository {
                 if (isPrivate != null) put("is_private", isPrivate)
                 if (avatarUrl != null) put("avatar_url", avatarUrl)
                 if (coverUrl != null) put("cover_url", coverUrl)
+                if (socialLinks != null) {
+                    put("social_links", buildJsonArray {
+                        socialLinks.forEach { link ->
+                            add(buildJsonObject {
+                                put("platform", link.platform)
+                                put("url", link.url)
+                            })
+                        }
+                    })
+                }
             },
         ) {
             filter { eq("id", userId) }
@@ -1517,7 +1535,9 @@ class ChattyRepository {
     // Row mappers
     // ---------------------------------------------------------------------
 
-    private fun JsonObject.toProfileDetail(): ProfileDetail =
+    private fun JsonObject.toProfileDetail(
+        socialLinks: List<SocialLink> = SocialLinks.parse(this["social_links"]),
+    ): ProfileDetail =
         ProfileDetail(
             id = str("id"),
             username = str("username"),
@@ -1535,6 +1555,7 @@ class ChattyRepository {
             followersCount = int("followers_count"),
             followingCount = int("following_count"),
             createdAt = str("created_at"),
+            socialLinks = socialLinks,
         )
 
     private fun JsonObject.toCommunity(): Community =

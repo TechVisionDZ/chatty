@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import { uploadPublicMedia } from '@/features/content/api';
 import type { UserProfile } from '@/features/social/types';
 
+import { normalizeSocialLinks, type SocialLink } from './socialLinks';
+
 export type PrivacyAudience = 'public' | 'followers' | 'friends' | 'private';
 
 export type PrivacySettings = Readonly<Record<string, PrivacyAudience>>;
@@ -55,7 +57,7 @@ export interface ExtendedProfile extends UserProfile {
   readonly city?: string | null;
   readonly country?: string | null;
   readonly interests?: readonly string[] | null;
-  readonly social_links?: Readonly<Record<string, string>> | null;
+  readonly social_links?: readonly SocialLink[] | Readonly<Record<string, string>> | null;
   readonly privacy_settings?: PrivacySettings | null;
 }
 
@@ -80,7 +82,7 @@ export interface ProfileFormPatch {
   readonly city?: string | null;
   readonly country?: string | null;
   readonly interests?: string[] | null;
-  readonly social_links?: Record<string, string>;
+  readonly social_links?: readonly SocialLink[];
   readonly privacy_settings?: PrivacySettings;
 }
 
@@ -241,7 +243,18 @@ export async function fetchProfileById(userId: string): Promise<ExtendedProfile 
     .eq('id', userId)
     .maybeSingle();
   throwIfError(error);
-  return (data as unknown as ExtendedProfile | null) ?? null;
+  const row = data as unknown as ExtendedProfile | null;
+  if (!row) {
+    return null;
+  }
+  const { data: linkRows, error: linkError } = await supabase.rpc('get_profile_social_links', {
+    p_user_id: userId,
+  });
+  throwIfError(linkError);
+  const linkRow = (Array.isArray(linkRows) ? linkRows[0] : linkRows) as {
+    social_links?: unknown;
+  } | null;
+  return { ...row, social_links: normalizeSocialLinks(linkRow?.social_links) };
 }
 
 export async function updateMyProfile(
@@ -260,7 +273,10 @@ export async function updateMyProfile(
   if (!data) {
     throw new Error('Profile update returned no row.');
   }
-  return data as unknown as ExtendedProfile;
+  const updated = data as unknown as ExtendedProfile;
+  return patch.social_links !== undefined
+    ? { ...updated, social_links: patch.social_links }
+    : updated;
 }
 
 export async function uploadProfileImage(

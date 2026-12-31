@@ -1,11 +1,14 @@
 package chatty.techvisiondz.com.feature.profile.presentation
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import chatty.techvisiondz.com.core.model.Post
+import chatty.techvisiondz.com.core.model.SocialLink
+import chatty.techvisiondz.com.core.util.SocialLinks
 import chatty.techvisiondz.com.core.ui.Avatar
 import chatty.techvisiondz.com.core.ui.EmptyState
 import chatty.techvisiondz.com.core.ui.ErrorBanner
@@ -130,7 +135,7 @@ fun UserProfileScreen(
     onReportPost: (Post, String, String) -> Unit,
     onAcceptRequest: (String) -> Unit,
     onRejectRequest: (String) -> Unit,
-    onSaveProfile: (String, String, String, String, Boolean, Boolean) -> Unit,
+    onSaveProfile: (String, String, String, String, Boolean, Boolean, List<SocialLink>) -> Unit,
     onPickAvatar: () -> Unit,
     onPickCover: () -> Unit,
     onMessageUser: () -> Unit,
@@ -143,6 +148,7 @@ fun UserProfileScreen(
     onRequestVerification: (String?, String?, String?, String?, List<String>, String?) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     val profile = state.profile
+    val context = LocalContext.current
     var editing by remember { mutableStateOf(false) }
     var reportingUser by remember { mutableStateOf(false) }
     var showVerification by remember { mutableStateOf(false) }
@@ -239,6 +245,21 @@ fun UserProfileScreen(
                             }
                             profile.bio?.takeIf { it.isNotBlank() }?.let { Text(it) }
                             profile.website?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                            profile.socialLinks.forEach { link ->
+                                val safeUrl = SocialLinks.normalizeUrl(link.url).url ?: return@forEach
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text("${link.platform}: ${link.url}")
+                                }
+                            }
                             if (state.isOwnProfile && !profile.verified && !profile.isVip) {
                                 OutlinedButton(onClick = { showVerification = true }) { Text("Request verification") }
                                 state.verificationRequests.forEach { request ->
@@ -399,11 +420,16 @@ fun UserProfileScreen(
         var location by remember(profile.id) { mutableStateOf(profile.location.orEmpty()) }
         var locationVisible by remember(profile.id) { mutableStateOf(profile.locationVisible) }
         var isPrivate by remember(profile.id) { mutableStateOf(profile.isPrivate) }
+        var editSocialLinks by remember(profile.id) { mutableStateOf(profile.socialLinks) }
+        var editError by remember(profile.id) { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Edit profile") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onPickAvatar) { Text("Change avatar") }
                         OutlinedButton(onClick = onPickCover) { Text("Change cover") }
@@ -414,12 +440,89 @@ fun UserProfileScreen(
                     OutlinedTextField(value = location, onValueChange = { location = it.take(100) }, label = { Text("Location") })
                     LabeledCheckbox("Show location on profile", locationVisible) { locationVisible = it }
                     LabeledCheckbox("Private account", isPrivate) { isPrivate = it }
+                    Text("Social links", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Add any platform or website. Up to ${SocialLinks.MAX_LINKS} links.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SocialLinks.SUGGESTIONS.forEach { suggestion ->
+                            TextButton(
+                                onClick = {
+                                    if (editSocialLinks.size < SocialLinks.MAX_LINKS) {
+                                        editSocialLinks = editSocialLinks + SocialLink(suggestion, "")
+                                    }
+                                },
+                            ) { Text(suggestion, style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
+                    editSocialLinks.forEachIndexed { index, link ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = link.platform,
+                                    onValueChange = { value ->
+                                        val limited = value.take(SocialLinks.MAX_PLATFORM_LENGTH)
+                                        editSocialLinks = editSocialLinks.mapIndexed { itemIndex, item ->
+                                            if (itemIndex == index) item.copy(platform = limited) else item
+                                        }
+                                    },
+                                    label = { Text("Platform") },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        editSocialLinks = editSocialLinks.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                    },
+                                ) { Text("Remove") }
+                            }
+                            OutlinedTextField(
+                                value = link.url,
+                                onValueChange = { value ->
+                                    val limited = value.take(SocialLinks.MAX_URL_LENGTH)
+                                    editSocialLinks = editSocialLinks.mapIndexed { itemIndex, item ->
+                                        if (itemIndex == index) item.copy(url = limited) else item
+                                    }
+                                },
+                                label = { Text("URL") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (editSocialLinks.size < SocialLinks.MAX_LINKS) {
+                                editSocialLinks = editSocialLinks + SocialLink("", "")
+                            }
+                        },
+                        enabled = editSocialLinks.size < SocialLinks.MAX_LINKS,
+                    ) { Text("Add social link") }
+                    editError?.let { message ->
+                        Text(
+                            message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    onSaveProfile(displayName, bio, website, location, locationVisible, isPrivate)
-                    editing = false
+                    val (normalized, validationError) = SocialLinks.validate(editSocialLinks)
+                    if (validationError != null) {
+                        editError = validationError
+                    } else {
+                        editError = null
+                        onSaveProfile(displayName, bio, website, location, locationVisible, isPrivate, normalized)
+                        editing = false
+                    }
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },

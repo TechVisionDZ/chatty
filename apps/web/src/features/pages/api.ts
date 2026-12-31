@@ -1,3 +1,4 @@
+import { uploadPublicMedia } from '@/features/content/api';
 import { supabase } from '@/lib/supabase';
 
 interface PostgrestErrorLike {
@@ -107,6 +108,7 @@ export async function updatePage(
     Pick<
       PageRecord,
       | 'name'
+      | 'username'
       | 'description'
       | 'category'
       | 'contact_info'
@@ -127,6 +129,26 @@ export async function updatePage(
     throw new Error('Updated page could not be loaded.');
   }
   return page;
+}
+
+export async function uploadPageImage(
+  kind: 'avatar' | 'cover',
+  pageId: string,
+  userId: string,
+  file: File,
+): Promise<PageRecord> {
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Image must be 10 MB or smaller.');
+  }
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+    throw new Error('Use a JPEG, PNG, WebP or GIF image.');
+  }
+  const bucket = kind === 'avatar' ? 'avatars' : 'covers';
+  const uploaded = await uploadPublicMedia(bucket, userId, file);
+  return updatePage(
+    pageId,
+    kind === 'avatar' ? { avatar_url: uploaded.url } : { cover_url: uploaded.url },
+  );
 }
 
 export async function deletePage(pageId: string): Promise<void> {

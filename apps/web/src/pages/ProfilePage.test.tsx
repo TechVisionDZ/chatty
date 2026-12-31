@@ -76,13 +76,13 @@ const ownerProfile = {
 };
 
 describe('ProfilePage social features', () => {
-  it('shows the yellow VIP badge and verification mark on the owner profile', async () => {
+  it('shows the compact gold owner shield without the owner-title text', async () => {
     mocks.fetchMyProfile.mockResolvedValue(ownerProfile);
 
     render(<ProfilePage currentUserId="user-1" profileId={null} />);
 
-    expect(await screen.findByText('المالك الشخصي ل Chatty')).toBeInTheDocument();
-    expect(screen.getByLabelText('Verified account')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Verified Platform owner')).toBeInTheDocument();
+    expect(screen.queryByText('المالك الشخصي ل Chatty')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Verification' })).toBeInTheDocument();
   });
 

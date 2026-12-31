@@ -31,6 +31,7 @@ interface PostRow {
   readonly content: string;
   readonly visibility: PostVisibility;
   readonly community_id: string | null;
+  readonly page_id?: string | null;
   readonly repost_of: string | null;
   readonly quoted_post_id: string | null;
   readonly link_url: string | null;
@@ -449,7 +450,43 @@ export async function fetchTrendingHashtags(limit = 10): Promise<TrendingTag[]> 
   }));
 }
 
+export async function fetchPagePosts(
+  pageId: string,
+  viewerId: string | null,
+  limit = 20,
+  offset = 0,
+): Promise<Post[]> {
+  const { data, error } = await supabase.rpc('get_page_posts', {
+    p_page_id: pageId,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  throwIfError(error);
+  return hydratePosts((data ?? []) as unknown as PostRow[], viewerId);
+}
+
 export async function createPost(input: CreatePostInput): Promise<string> {
+  if (input.pageId) {
+    const { data, error } = await supabase.rpc('create_page_post', {
+      p_page_id: input.pageId,
+      p_content: input.content,
+      p_media: input.media.map((item) => ({
+        type: item.media_type,
+        storage_path: item.storage_path,
+        url: item.url,
+        thumbnail_url: item.thumbnail_url ?? null,
+        width: item.width ?? null,
+        height: item.height ?? null,
+        duration_seconds: item.duration_seconds ?? null,
+        alt_text: item.alt_text ?? null,
+      })),
+    });
+    throwIfError(error);
+    if (typeof data !== 'string' || !data) {
+      throw new Error('The page post was created but no identifier was returned.');
+    }
+    return data;
+  }
   const { data, error } = await supabase.rpc('create_post', {
     p_content: input.content,
     p_visibility: input.communityId ? 'community' : input.visibility,

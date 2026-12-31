@@ -188,10 +188,11 @@ class ComposeViewModel(
 fun ComposeRoute(
     viewerId: String,
     quotedPostId: String?,
+    communityId: String? = null,
     onPublished: (String) -> Unit,
     onBack: () -> Unit,
-    viewModel: ComposeViewModel = viewModel(key = "compose-$viewerId-$quotedPostId") {
-        ComposeViewModel(viewerId, quotedPostId)
+    viewModel: ComposeViewModel = viewModel(key = "compose-$viewerId-$quotedPostId-$communityId") {
+        ComposeViewModel(viewerId, quotedPostId, communityId)
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

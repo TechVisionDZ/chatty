@@ -10,6 +10,10 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/styles';
+import { fetchPagePosts } from '@/features/content/api';
+import { PostCard } from '@/features/content/components/PostCard';
+import { PostComposer } from '@/features/content/components/PostComposer';
+import type { Post } from '@/features/content/types';
 import {
   deletePage,
   fetchPageById,
@@ -19,10 +23,12 @@ import {
   setPageMemberRole,
   unfollowPage,
   updatePage,
+  uploadPageImage,
   type PageMember,
   type PageRecord,
   type PageRole,
 } from '@/features/pages/api';
+import { fetchMyProfile, type ExtendedProfile } from '@/features/profile/api';
 import {
   fetchMyVerificationRequests,
   submitVerificationRequest,
@@ -42,6 +48,8 @@ const ASSIGNABLE_ROLES: readonly PageRole[] = ['admin', 'moderator', 'follower']
 export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
   const [page, setPage] = useState<PageRecord | null>(null);
   const [members, setMembers] = useState<readonly PageMember[]>([]);
+  const [posts, setPosts] = useState<readonly Post[]>([]);
+  const [me, setMe] = useState<ExtendedProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -53,27 +61,39 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
   const [pageProofText, setPageProofText] = useState('');
   const [pageVerificationNotice, setPageVerificationNotice] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [website, setWebsite] = useState('');
+  const [contactInfo, setContactInfo] = useState('');
+  const [isPrivate, setIsPrivate] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [nextPage, nextMembers] = await Promise.all([
+      const [nextPage, nextMembers, nextPosts] = await Promise.all([
         fetchPageById(pageId),
         fetchPageMembers(pageId).catch(() => [] as PageMember[]),
+        fetchPagePosts(pageId, currentUserId, 20).catch(() => [] as Post[]),
       ]);
       setPage(nextPage);
       setMembers(nextMembers);
+      setPosts(nextPosts);
       setError(null);
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
       setLoading(false);
     }
-  }, [pageId]);
+  }, [currentUserId, pageId]);
 
   useAsyncEffect(() => load(), [load]);
+
+  useAsyncEffect(async () => {
+    const profile = await fetchMyProfile().catch(() => null);
+    if (profile) {
+      setMe(profile);
+    }
+  }, [currentUserId]);
 
   useAsyncEffect(async () => {
     if (!page || page.owner_id !== currentUserId) {
@@ -153,9 +173,12 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
 
   const startEdit = () => {
     setName(page.name);
+    setUsername(page.username);
     setDescription(page.description ?? '');
     setCategory(page.category ?? '');
     setWebsite(page.website ?? '');
+    setContactInfo(page.contact_info ?? '');
+    setIsPrivate(page.is_private);
     setEditing(true);
   };
 
@@ -165,13 +188,26 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
       () =>
         updatePage(page.id, {
           name: name.trim(),
+          username: username.trim().toLowerCase(),
           description: description.trim() || null,
           category: category.trim() || null,
           website: website.trim() || null,
+          contact_info: contactInfo.trim() || null,
+          is_private: isPrivate,
         }),
       'Page updated.',
     );
     setEditing(false);
+  };
+
+  const uploadImage = async (kind: 'avatar' | 'cover', file: File | null) => {
+    if (!file) {
+      return;
+    }
+    await act(
+      () => uploadPageImage(kind, page.id, currentUserId, file),
+      kind === 'avatar' ? 'Page profile picture updated.' : 'Page cover picture updated.',
+    );
   };
 
   return (
@@ -201,21 +237,26 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
           <div className="h-24 w-full bg-gradient-to-r from-electric-blue-500/60 via-ice-cyan-500/60 to-violet-500/60 sm:h-32" />
         )}
         <div className="space-y-3 p-4">
-          <div className="flex flex-wrap items-start gap-3">
-            <Avatar name={page.name} url={page.avatar_url} size="lg" />
+          <div className="flex min-w-0 flex-wrap items-start gap-3">
+            <div className="-mt-10 rounded-full border-4 border-white dark:border-slate-900">
+              <Avatar name={page.name} url={page.avatar_url} size="lg" />
+            </div>
             <div className="min-w-0 flex-1">
-              <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-                {page.name}
-                {page.is_owner_page && <OwnerBadge title="Chatty Platform Page" />}
-                {page.verified && !page.is_owner_page && <VerifiedMark />}
+              <h1 className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xl font-semibold tracking-tight">
+                <span className="min-w-0 break-words">{page.name}</span>
+                {page.is_owner_page ? (
+                  <OwnerBadge label="Chatty platform page" />
+                ) : (
+                  page.verified && <VerifiedMark label="Verified page" />
+                )}
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs break-words text-slate-500 dark:text-slate-400">
                 @{page.username}
                 {page.category ? ` · ${page.category}` : ''} ·{' '}
                 {page.is_private ? 'Private' : 'Public'} · {page.followers_count} followers
               </p>
               {page.description && (
-                <p className="mt-2 text-sm whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                <p className="mt-2 text-sm break-words whitespace-pre-wrap text-slate-700 dark:text-slate-200">
                   {page.description}
                 </p>
               )}
@@ -226,13 +267,15 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
                       href={page.website}
                       target="_blank"
                       rel="noopener noreferrer nofollow"
-                      className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+                      className="break-all text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
                     >
                       {page.website}
                     </a>
                   )}
                   {page.contact_info && (
-                    <span className="text-slate-500 dark:text-slate-400">{page.contact_info}</span>
+                    <span className="break-words text-slate-500 dark:text-slate-400">
+                      {page.contact_info}
+                    </span>
                   )}
                 </p>
               )}
@@ -290,39 +333,90 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
           onSubmit={(event) => void saveEdit(event)}
           className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60"
         >
-          <label className="block">
-            <span className={labelClass}>Page name</span>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className={labelClass}>Profile picture</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(event) => void uploadImage('avatar', event.target.files?.[0] ?? null)}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Cover picture</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(event) => void uploadImage('cover', event.target.files?.[0] ?? null)}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Page name</span>
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={100}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Username</span>
+              <input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                maxLength={40}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Category</span>
+              <input
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+                maxLength={60}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Website</span>
+              <input
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+                type="url"
+                className={inputClass}
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={labelClass}>Description</span>
+              <textarea
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                rows={3}
+                maxLength={1000}
+                className={inputClass}
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={labelClass}>Contact info</span>
+              <input
+                value={contactInfo}
+                onChange={(event) => setContactInfo(event.target.value)}
+                maxLength={200}
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
             <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className={inputClass}
+              type="checkbox"
+              checked={isPrivate}
+              onChange={(event) => setIsPrivate(event.target.checked)}
             />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Category</span>
-            <input
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Description</span>
-            <textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={3}
-              className={inputClass}
-            />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Website</span>
-            <input
-              value={website}
-              onChange={(event) => setWebsite(event.target.value)}
-              type="url"
-              className={inputClass}
-            />
+            Private page
           </label>
           <div className="flex gap-2">
             <button type="submit" disabled={busy} className={btnPrimary}>
@@ -334,6 +428,43 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
           </div>
         </form>
       )}
+
+      {canManage && me && (
+        <PostComposer
+          currentUserId={currentUserId}
+          displayName={page.name}
+          avatarUrl={page.avatar_url}
+          communityId={null}
+          pageId={page.id}
+          quotedPost={null}
+          onCreated={load}
+        />
+      )}
+
+      <section aria-labelledby="page-posts-heading" className="space-y-3">
+        <h2 id="page-posts-heading" className="text-lg font-semibold">
+          Page posts
+        </h2>
+        {posts.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {canManage
+              ? 'No posts yet. Publish the first update as this page.'
+              : 'No posts from this page yet.'}
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {posts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                currentUserId={currentUserId}
+                onChanged={load}
+                canManage={canManage}
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
       {page.owner_id === currentUserId && !page.verified && !page.is_owner_page && (
         <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
@@ -394,7 +525,7 @@ export function PageDetailPage({ currentUserId, pageId }: PageDetailPageProps) {
                   url={member.avatar_url}
                   size="xs"
                 />
-                <span className="font-medium">
+                <span className="min-w-0 truncate font-medium">
                   {member.display_name ?? member.username ?? member.user_id}
                 </span>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase dark:bg-slate-800">

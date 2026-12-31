@@ -691,8 +691,7 @@ export function ProfilePage({ currentUserId, profileId, initialTab }: ProfilePag
           <div>
             <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
               {profile.display_name}
-              {profile.verified && <VerifiedMark />}
-              {profile.is_vip && <VipBadge title={profile.vip_title} />}
+              {profile.is_vip ? <VipBadge /> : profile.verified && <VerifiedMark />}
             </h1>
             {(profile.first_name || profile.last_name) && (
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">

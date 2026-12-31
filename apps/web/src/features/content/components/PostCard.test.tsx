@@ -75,8 +75,8 @@ describe('PostCard social features', () => {
   it('shows the VIP title, blue verification mark, management and sharing actions', () => {
     render(<PostCard post={post()} currentUserId="user-1" onChanged={vi.fn()} />);
 
-    expect(screen.getByText('المالك الشخصي ل Chatty')).toBeInTheDocument();
-    expect(screen.getByLabelText('Verified account')).toBeInTheDocument();
+    expect(screen.queryByText('المالك الشخصي ل Chatty')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Verified Platform owner')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument();

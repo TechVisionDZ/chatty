@@ -1,6 +1,8 @@
 package chatty.techvisiondz.com.core.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -79,10 +81,8 @@ fun PostCard(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable { actions.onOpenProfile(post.authorId) },
                         )
-                        if (post.author.isVip) {
-                            Text(" 🟡", color = MaterialTheme.colorScheme.tertiary)
-                        } else if (post.author.verified) {
-                            Text(" 🔵", color = MaterialTheme.colorScheme.primary)
+                        if (post.author.isVip || post.author.verified) {
+                            VerifiedBadge(isOwner = post.author.isVip)
                         }
                     }
                     Text(
@@ -158,24 +158,27 @@ fun PostCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = { actions.onComment(post) }) {
-                    Text("Comments ${formatCount(post.commentsCount)}")
+                    Text("Comments ${formatCount(post.commentsCount)}", maxLines = 1, softWrap = false)
                 }
                 TextButton(onClick = { actions.onRepost(post) }) {
-                    Text((if (post.repostOf != null) "Undo " else "Repost ") + formatCount(post.repostsCount))
+                    Text((if (post.repostOf != null) "Undo " else "Repost ") + formatCount(post.repostsCount), maxLines = 1, softWrap = false)
                 }
                 TextButton(onClick = { actions.onLike(post) }) {
-                    Text((if (post.liked) "Liked " else "Like ") + formatCount(post.likesCount))
+                    Text((if (post.liked) "Liked " else "Like ") + formatCount(post.likesCount), maxLines = 1, softWrap = false)
                 }
                 TextButton(onClick = { actions.onBookmark(post) }) {
-                    Text(if (post.bookmarked) "Saved" else "Save")
+                    Text(if (post.bookmarked) "Saved" else "Save", maxLines = 1, softWrap = false)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 TextButton(onClick = { actions.onQuote(post) }) { Text("Quote") }
                 TextButton(onClick = { actions.onReport(post) }) { Text("Report") }
                 if (viewerId != null && post.authorId == viewerId && actions.onDelete != null) {
@@ -191,7 +194,10 @@ private fun EmbeddedPost(post: Post, viewerId: String?, actions: PostActions) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(post.author.displayName, post.author.avatarUrl, size = 32.dp)
-            Text(post.author.displayName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+            Text(post.author.displayName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            if (post.author.isVip || post.author.verified) {
+                VerifiedBadge(isOwner = post.author.isVip)
+            }
             Text(
                 "@${post.author.username} · ${formatRelative(post.createdAt)}",
                 style = MaterialTheme.typography.bodySmall,

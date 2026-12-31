@@ -23,6 +23,7 @@ import { PageDetailPage } from '@/pages/PageDetailPage';
 import { PagesPage } from '@/pages/PagesPage';
 import { PostDetailPage } from '@/pages/PostDetailPage';
 import { ProfilePage } from '@/pages/ProfilePage';
+import { SavedPage } from '@/pages/SavedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 function AuthenticatedApp({ session }: { readonly session: Session }) {
@@ -93,6 +94,8 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     page = <PageDetailPage currentUserId={userId} pageId={second} />;
   } else if (first === 'notifications') {
     page = <NotificationsPage currentUserId={userId} />;
+  } else if (first === 'saved') {
+    page = <SavedPage currentUserId={userId} />;
   } else if (first === 'settings') {
     page = <SettingsPage currentUserId={userId} email={session.user.email ?? null} />;
   } else if (first === 'admin') {

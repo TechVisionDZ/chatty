@@ -19,6 +19,8 @@ import {
   removeCommunityMember,
   setCommunityBan,
   setCommunityMemberRole,
+  updateCommunity,
+  uploadCommunityImage,
   type CommunityDetailPayload,
   type CommunityMember,
   type CommunityRole,
@@ -53,7 +55,13 @@ export function CommunityDetailPage({ currentUserId, communityId }: CommunityDet
   const [profile, setProfile] = useState<{
     display_name: string;
     avatar_url: string | null;
+    cover_url?: string | null;
   } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editRules, setEditRules] = useState('');
+  const [editPrivate, setEditPrivate] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -75,7 +83,11 @@ export function CommunityDetailPage({ currentUserId, communityId }: CommunityDet
     await load();
     const me = await fetchProfileById(currentUserId).catch(() => null);
     if (me) {
-      setProfile({ display_name: me.display_name, avatar_url: me.avatar_url });
+      setProfile({
+        display_name: me.display_name,
+        avatar_url: me.avatar_url,
+        cover_url: me.cover_url,
+      });
     }
   }, [load, currentUserId]);
 
@@ -149,6 +161,41 @@ export function CommunityDetailPage({ currentUserId, communityId }: CommunityDet
   const pendingMembers = members.filter((member) => member.status === 'pending');
   const activeMembers = members.filter((member) => member.status === 'active');
   const bannedMembers = members.filter((member) => member.status === 'banned');
+
+  const startEdit = () => {
+    if (!payload?.community) {
+      return;
+    }
+    setEditName(payload.community.name);
+    setEditDescription(payload.community.description ?? '');
+    setEditRules(payload.community.rules ?? '');
+    setEditPrivate(payload.community.is_private);
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    await act(
+      () =>
+        updateCommunity(community.id, {
+          name: editName.trim(),
+          description: editDescription.trim() || null,
+          rules: editRules.trim() || null,
+          is_private: editPrivate,
+        }),
+      'Group updated.',
+    );
+    setEditing(false);
+  };
+
+  const uploadImage = async (kind: 'avatar' | 'cover', file: File | null) => {
+    if (!file) {
+      return;
+    }
+    await act(
+      () => uploadCommunityImage(kind, community.id, currentUserId, file),
+      kind === 'avatar' ? 'Group picture updated.' : 'Group cover updated.',
+    );
+  };
 
   const invite = async (user: SearchUser) => {
     await act(() => inviteToCommunity(community.id, user.id), `Invited @${user.username}.`);
@@ -339,14 +386,19 @@ export function CommunityDetailPage({ currentUserId, communityId }: CommunityDet
               </button>
             )}
             {isModerator && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setInviteOpen(true)}
-                className={btnSecondary}
-              >
-                Invite people
-              </button>
+              <>
+                <button type="button" onClick={startEdit} className={btnSecondary}>
+                  Manage group
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setInviteOpen(true)}
+                  className={btnSecondary}
+                >
+                  Invite people
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -379,6 +431,84 @@ export function CommunityDetailPage({ currentUserId, communityId }: CommunityDet
           )}
         </div>
       </section>
+
+      {isModerator && editing && (
+        <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+          <h2 className="text-base font-semibold">Manage group</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-500 uppercase">Group picture</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(event) => void uploadImage('avatar', event.target.files?.[0] ?? null)}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold text-slate-500 uppercase">Group cover</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(event) => void uploadImage('cover', event.target.files?.[0] ?? null)}
+                className={inputClass}
+              />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-500 uppercase">Name</span>
+            <input
+              value={editName}
+              onChange={(event) => setEditName(event.target.value)}
+              maxLength={80}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-500 uppercase">Description</span>
+            <textarea
+              value={editDescription}
+              onChange={(event) => setEditDescription(event.target.value)}
+              rows={3}
+              maxLength={1000}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-500 uppercase">Rules</span>
+            <textarea
+              value={editRules}
+              onChange={(event) => setEditRules(event.target.value)}
+              rows={3}
+              maxLength={2000}
+              className={inputClass}
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={editPrivate}
+              onChange={(event) => setEditPrivate(event.target.checked)}
+            />
+            Private group
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void saveEdit()}
+              className={btnPrimary}
+            >
+              Save group
+            </button>
+            <button type="button" onClick={() => setEditing(false)} className={btnSecondary}>
+              Close
+            </button>
+          </div>
+        </section>
+      )}
 
       {isModerator && pendingMembers.length > 0 && (
         <section aria-labelledby="pending-heading" className="space-y-2">

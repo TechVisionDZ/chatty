@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 
+import { BrandMark } from '@/components/ui/Brand';
 import { Modal } from '@/components/ui/Modal';
 import {
   alertClass,
@@ -22,12 +23,17 @@ import {
   deactivateMyAccount,
   deleteMyAccount,
   exportMyData,
+  fetchNotificationPreferences,
   fetchPreferences,
+  NOTIFICATION_GROUPS,
   reactivateMyAccount,
+  saveNotificationPreference,
   savePreferences,
+  type NotificationGroup,
   type PreferencesPatch,
   type UserPreferences,
 } from '@/features/settings/api';
+import { APP_INFO } from '@/lib/appInfo';
 import { errorMessage } from '@/lib/format';
 import { navigate } from '@/lib/router';
 import { applyTheme, type ThemePreference } from '@/lib/theme';
@@ -50,14 +56,28 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deactivated, setDeactivated] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<Record<NotificationGroup, boolean>>(
+    () =>
+      Object.fromEntries(NOTIFICATION_GROUPS.map((group) => [group.key, true])) as Record<
+        NotificationGroup,
+        boolean
+      >,
+  );
+  const [browserPermission, setBrowserPermission] = useState<string>(
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+  );
 
   const load = useCallback(async () => {
     try {
-      const [nextPrefs, nextBlocked, nextMuted] = await Promise.all([
+      const [nextPrefs, nextBlocked, nextMuted, nextNotif] = await Promise.all([
         fetchPreferences(currentUserId),
         fetchBlockedUsers().catch(() => [] as BlockedOrMutedUser[]),
         fetchMutedUsers().catch(() => [] as BlockedOrMutedUser[]),
+        fetchNotificationPreferences(currentUserId).catch(() =>
+          Object.fromEntries(NOTIFICATION_GROUPS.map((group) => [group.key, true])),
+        ),
       ]);
+      setNotifPrefs(nextNotif as Record<NotificationGroup, boolean>);
       applyTheme(nextPrefs.theme);
       setPrefs(nextPrefs);
       setBlocked(nextBlocked);
@@ -91,6 +111,32 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     } catch (cause: unknown) {
       setPrefs(prefs);
       setError(errorMessage(cause));
+    }
+  };
+
+  const toggleNotificationGroup = async (group: NotificationGroup, enabled: boolean) => {
+    const previous = notifPrefs[group];
+    setNotifPrefs((current) => ({ ...current, [group]: enabled }));
+    setError(null);
+    try {
+      await saveNotificationPreference(currentUserId, group, enabled);
+      setNotice('Notification preference saved.');
+    } catch (cause: unknown) {
+      setNotifPrefs((current) => ({ ...current, [group]: previous }));
+      setError(errorMessage(cause));
+    }
+  };
+
+  const requestBrowserNotifications = async () => {
+    if (typeof Notification === 'undefined') {
+      setBrowserPermission('unsupported');
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setBrowserPermission(result);
+    } catch {
+      setBrowserPermission(Notification.permission);
     }
   };
 
@@ -201,12 +247,16 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Signed in as {email ?? 'your account'}. Changes are saved to your account and applied by
-          the server.
-        </p>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandMark className="h-12 w-auto shrink-0" />
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+            <p className="text-sm break-words text-slate-500 dark:text-slate-400">
+              Signed in as {email ?? 'your account'}
+            </p>
+          </div>
+        </div>
       </header>
 
       {error && (
@@ -240,10 +290,11 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       </section>
 
       <section className="space-y-1 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Notifications & privacy</h2>
+        <h2 className="text-base font-semibold">Notifications</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Email and push delivery are not connected on this deployment yet; those preferences are
-          stored and will be honoured once a provider is configured.
+          Choose which notification categories you want. These preferences are saved to your account
+          and shared with the Android app. Email and push delivery depend on the configured
+          providers.
         </p>
         <ul className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
           {toggleRow(
@@ -264,6 +315,20 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             prefs.push_notifications,
             (value) => void patch({ push_notifications: value }),
           )}
+          {NOTIFICATION_GROUPS.map((group) =>
+            toggleRow(
+              group.label,
+              group.description,
+              notifPrefs[group.key],
+              (value) => void toggleNotificationGroup(group.key, value),
+            ),
+          )}
+        </ul>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <h2 className="text-base font-semibold">Privacy</h2>
+        <ul className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
           {toggleRow(
             'Show activity status',
             'Let others see when you were last active',
@@ -277,7 +342,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             (value) => void patch({ cookie_analytics: value }),
           )}
         </ul>
-        <div className="grid gap-3 pt-2 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className={labelClass}>Who can mention me</span>
             <select
@@ -311,6 +376,63 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             </select>
           </label>
         </div>
+        <button
+          type="button"
+          onClick={() => navigate('legal/privacy')}
+          className="text-sm text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+        >
+          Read the Privacy Policy
+        </button>
+      </section>
+
+      <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <h2 className="text-base font-semibold">Permissions</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Chatty asks for a permission only when a feature needs it. You can change browser
+          permissions from your browser site settings.
+        </p>
+        <ul className="space-y-2 text-sm">
+          <li className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <span className="block font-medium">Notifications</span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400">
+                Browser permission status: {browserPermission}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void requestBrowserNotifications()}
+              disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}
+              className={btnSecondary}
+            >
+              {browserPermission === 'granted' ? 'Granted' : 'Allow notifications'}
+            </button>
+          </li>
+          <li>
+            <span className="block font-medium">Camera and microphone</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              Not used by the current web build. Uploading images and videos uses the file picker,
+              which needs no camera or microphone permission.
+            </span>
+          </li>
+          <li>
+            <span className="block font-medium">Photos and videos</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              Files are selected by you with the browser file picker and uploaded only to Chatty
+              storage.
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <h2 className="text-base font-semibold">Terms</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Read the complete Chatty Terms of Service inside the app.
+        </p>
+        <button type="button" onClick={() => navigate('legal/terms')} className={btnSecondary}>
+          Read the Terms of Service
+        </button>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
@@ -455,6 +577,62 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
           >
             Community Guidelines
           </button>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <div className="flex items-center gap-3">
+          <BrandMark markOnly className="h-10 w-10 shrink-0" />
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold">About {APP_INFO.name}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Version {APP_INFO.version}</p>
+          </div>
+        </div>
+        <p className="text-sm text-slate-600 dark:text-slate-300">{APP_INFO.description}</p>
+        <dl className="grid gap-1 text-sm sm:grid-cols-2">
+          <div className="flex gap-2">
+            <dt className="text-slate-500 dark:text-slate-400">Developer:</dt>
+            <dd>{APP_INFO.publisher}</dd>
+          </div>
+          <div className="flex gap-2">
+            <dt className="text-slate-500 dark:text-slate-400">Owner:</dt>
+            <dd>{APP_INFO.owner}</dd>
+          </div>
+        </dl>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <a
+            href={APP_INFO.website}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+          >
+            Website
+          </a>
+          <a
+            href={APP_INFO.support}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+          >
+            Support
+          </a>
+          <button
+            type="button"
+            onClick={() => navigate('legal/privacy')}
+            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+          >
+            Privacy Policy
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('legal/terms')}
+            className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+          >
+            Terms of Service
+          </button>
+          <span className="text-slate-500 dark:text-slate-400">
+            Open-source licences: React, Vite, Tailwind CSS, Supabase (MIT / Apache-2.0)
+          </span>
         </div>
       </section>
 

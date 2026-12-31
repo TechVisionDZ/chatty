@@ -95,6 +95,61 @@ export async function savePreferences(
   return data as unknown as UserPreferences;
 }
 
+export type NotificationGroup =
+  'follows' | 'likes' | 'comments' | 'mentions' | 'reposts' | 'messages' | 'communities' | 'system';
+
+export const NOTIFICATION_GROUPS: readonly {
+  readonly key: NotificationGroup;
+  readonly label: string;
+  readonly description: string;
+}[] = [
+  { key: 'messages', label: 'Messages', description: 'New direct and group messages' },
+  { key: 'likes', label: 'Likes and reactions', description: 'Likes and reactions on your posts' },
+  { key: 'comments', label: 'Comments and replies', description: 'Comments and replies to you' },
+  { key: 'follows', label: 'Followers', description: 'New followers and follow requests' },
+  {
+    key: 'communities',
+    label: 'Pages and Groups',
+    description: 'Invitations, requests and group activity',
+  },
+  { key: 'mentions', label: 'Mentions', description: 'When someone mentions you' },
+  { key: 'reposts', label: 'Reposts and quotes', description: 'Reposts and quote posts' },
+  { key: 'system', label: 'System and moderation', description: 'Account and moderation notices' },
+];
+
+export async function fetchNotificationPreferences(
+  userId: string,
+): Promise<Record<NotificationGroup, boolean>> {
+  const defaults = Object.fromEntries(
+    NOTIFICATION_GROUPS.map((group) => [group.key, true]),
+  ) as Record<NotificationGroup, boolean>;
+  const { data, error } = await supabase
+    .from('notification_preferences')
+    .select('group_type, enabled')
+    .eq('user_id', userId);
+  throwIfError(error);
+  for (const row of (data ?? []) as unknown as {
+    group_type: NotificationGroup;
+    enabled: boolean;
+  }[]) {
+    if (row.group_type in defaults) {
+      defaults[row.group_type] = Boolean(row.enabled);
+    }
+  }
+  return defaults;
+}
+
+export async function saveNotificationPreference(
+  userId: string,
+  group: NotificationGroup,
+  enabled: boolean,
+): Promise<void> {
+  const { error } = await supabase
+    .from('notification_preferences')
+    .upsert({ user_id: userId, group_type: group, enabled }, { onConflict: 'user_id,group_type' });
+  throwIfError(error);
+}
+
 export async function touchActivity(): Promise<void> {
   const { error } = await supabase.rpc('touch_activity');
   throwIfError(error);

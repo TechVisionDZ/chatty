@@ -1,13 +1,16 @@
 package chatty.techvisiondz.com.feature.settings.presentation
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -21,15 +24,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import chatty.techvisiondz.com.R
 import chatty.techvisiondz.com.core.data.ChattyRepository
 import chatty.techvisiondz.com.core.model.BlockedOrMutedUser
 import chatty.techvisiondz.com.core.model.UserPreferences
@@ -45,8 +52,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+val NotificationCategoryLabels: List<Pair<String, String>> = listOf(
+    "messages" to "Messages",
+    "likes" to "Likes and reactions",
+    "comments" to "Comments and replies",
+    "follows" to "Followers",
+    "communities" to "Pages and Groups activity",
+    "mentions" to "Mentions",
+    "reposts" to "Reposts and quotes",
+    "system" to "System and moderation",
+)
+
 data class SettingsUiState(
     val preferences: UserPreferences? = null,
+    val notificationPrefs: Map<String, Boolean> = emptyMap(),
     val blocked: List<BlockedOrMutedUser> = emptyList(),
     val muted: List<BlockedOrMutedUser> = emptyList(),
     val roles: Set<String> = emptySet(),
@@ -72,14 +91,17 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching {
                 val prefs = repo.fetchPreferences(viewerId)
+                val notificationPrefs = runCatching { repo.fetchNotificationPreferences(viewerId) }
+                    .getOrDefault(emptyMap())
                 val blocked = runCatching { repo.listBlockedUsers() }.getOrDefault(emptyList())
                 val muted = runCatching { repo.listMutedUsers() }.getOrDefault(emptyList())
                 val roles = runCatching { repo.fetchMyRoles(viewerId) }.getOrDefault(emptySet())
-                SettingsBundle(prefs, blocked, muted, roles)
+                SettingsBundle(prefs, notificationPrefs, blocked, muted, roles)
             }.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
                         preferences = bundle.prefs,
+                        notificationPrefs = bundle.notificationPrefs,
                         blocked = bundle.blocked,
                         muted = bundle.muted,
                         roles = bundle.roles,
@@ -95,6 +117,7 @@ class SettingsViewModel(
 
     private data class SettingsBundle(
         val prefs: UserPreferences,
+        val notificationPrefs: Map<String, Boolean>,
         val blocked: List<BlockedOrMutedUser>,
         val muted: List<BlockedOrMutedUser>,
         val roles: Set<String>,
@@ -108,6 +131,17 @@ class SettingsViewModel(
             runCatching { repo.savePreferences(next) }
                 .onFailure { cause ->
                     _uiState.update { it.copy(preferences = current, message = cause.userMessage()) }
+                }
+        }
+    }
+
+    fun setNotificationCategory(group: String, enabled: Boolean) {
+        val previous = _uiState.value.notificationPrefs
+        _uiState.update { it.copy(notificationPrefs = previous + (group to enabled)) }
+        viewModelScope.launch {
+            runCatching { repo.setNotificationPreference(viewerId, group, enabled) }
+                .onFailure { cause ->
+                    _uiState.update { it.copy(notificationPrefs = previous, message = cause.userMessage()) }
                 }
         }
     }
@@ -181,6 +215,11 @@ fun SettingsRoute(
     onBack: () -> Unit,
     onDeleted: () -> Unit,
     onOpenModeration: () -> Unit,
+    onOpenPrivacy: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    onOpenPermissions: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenSaved: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(key = "settings-$viewerId") { SettingsViewModel(viewerId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -189,6 +228,7 @@ fun SettingsRoute(
         onBack = onBack,
         onRefresh = viewModel::load,
         onSave = viewModel::savePreferences,
+        onSetNotificationCategory = viewModel::setNotificationCategory,
         onUnblock = viewModel::unblock,
         onUnmute = viewModel::unmute,
         onExport = viewModel::exportData,
@@ -197,6 +237,11 @@ fun SettingsRoute(
         onReactivate = viewModel::reactivate,
         onDelete = { viewModel.deleteAccount(onDeleted) },
         onOpenModeration = onOpenModeration,
+        onOpenPrivacy = onOpenPrivacy,
+        onOpenTerms = onOpenTerms,
+        onOpenPermissions = onOpenPermissions,
+        onOpenAbout = onOpenAbout,
+        onOpenSaved = onOpenSaved,
         onDismissMessage = viewModel::clearMessage,
     )
 }
@@ -207,6 +252,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSave: ((UserPreferences) -> UserPreferences) -> Unit,
+    onSetNotificationCategory: (String, Boolean) -> Unit = { _, _ -> },
     onUnblock: (String) -> Unit,
     onUnmute: (String) -> Unit,
     onExport: () -> Unit,
@@ -215,6 +261,11 @@ fun SettingsScreen(
     onReactivate: () -> Unit,
     onDelete: () -> Unit,
     onOpenModeration: () -> Unit,
+    onOpenPrivacy: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    onOpenPermissions: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenSaved: () -> Unit = {},
     onDismissMessage: () -> Unit,
 ) {
     var confirmDeactivate by remember { mutableStateOf(false) }
@@ -229,13 +280,41 @@ fun SettingsScreen(
         if (state.isLoading && prefs == null) LoadingRow("Loading settings…")
         if (state.isBusy) LoadingRow("Saving…")
         LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.chatty_android_logo),
+                        contentDescription = "Chatty",
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Chatty", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Settings",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             if (prefs != null) {
                 item {
                     SettingsSection("Appearance") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
                                 OutlinedButton(onClick = { onSave { it.copy(theme = value) } }) {
-                                    Text(if (prefs.theme == value) "● $label" else label)
+                                    Text(
+                                        if (prefs.theme == value) "● $label" else label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
                         }
@@ -252,31 +331,70 @@ fun SettingsScreen(
                         LabeledCheckbox("Push notifications", prefs.pushNotifications) { value ->
                             onSave { it.copy(pushNotifications = value) }
                         }
+                        Text(
+                            "Notification categories",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        NotificationCategoryLabels.forEach { (key, label) ->
+                            LabeledCheckbox(
+                                label,
+                                state.notificationPrefs[key] ?: true,
+                            ) { value -> onSetNotificationCategory(key, value) }
+                        }
                     }
                 }
                 item {
                     SettingsSection("Privacy") {
+                        LabeledCheckbox("Show activity status", prefs.showActivityStatus) { value ->
+                            onSave { it.copy(showActivityStatus = value) }
+                        }
                         AudienceSelector("Who can mention you", prefs.allowMentions) { value ->
                             onSave { it.copy(allowMentions = value) }
                         }
                         AudienceSelector("Who can message you", prefs.allowMessages) { value ->
                             onSave { it.copy(allowMessages = value) }
                         }
-                        LabeledCheckbox("Show activity status", prefs.showActivityStatus) { value ->
-                            onSave { it.copy(showActivityStatus = value) }
-                        }
+                        OutlinedButton(onClick = onOpenPrivacy) { Text("Read the Privacy Policy") }
+                        OutlinedButton(onClick = onOpenSaved) { Text("Saved posts") }
                     }
                 }
             }
             item {
+                SettingsSection("Terms") {
+                    OutlinedButton(onClick = onOpenTerms) { Text("Read the Terms of Service") }
+                }
+            }
+            item {
+                SettingsSection("Permissions") {
+                    Text(
+                        "Manage notification, photo, camera and microphone permissions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = onOpenPermissions) { Text("Open permissions") }
+                }
+            }
+            item {
+                SettingsSection("About") {
+                    OutlinedButton(onClick = onOpenAbout) { Text("About Chatty") }
+                }
+            }
+            item {
                 SettingsSection("Data and account") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onExport, enabled = !state.isBusy) { Text("Export my data") }
-                        OutlinedButton(onClick = onReactivate, enabled = !state.isBusy) { Text("Reactivate account") }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(onClick = onExport, enabled = !state.isBusy) { Text("Export my data", maxLines = 1, softWrap = false) }
+                        OutlinedButton(onClick = onReactivate, enabled = !state.isBusy) { Text("Reactivate account", maxLines = 1, softWrap = false) }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { confirmDeactivate = true }, enabled = !state.isBusy) { Text("Deactivate account") }
-                        OutlinedButton(onClick = { confirmDelete = true }, enabled = !state.isBusy) { Text("Delete account") }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(onClick = { confirmDeactivate = true }, enabled = !state.isBusy) { Text("Deactivate account", maxLines = 1, softWrap = false) }
+                        OutlinedButton(onClick = { confirmDelete = true }, enabled = !state.isBusy) { Text("Delete account", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -349,7 +467,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Copy the JSON export below.", style = MaterialTheme.typography.bodySmall)
-                    Text(json.take(1500), style = MaterialTheme.typography.bodySmall, maxLines = 20)
+                    Text(json.take(1500), style = MaterialTheme.typography.bodySmall, maxLines = 20, overflow = TextOverflow.Ellipsis)
                 }
             },
             confirmButton = {
@@ -380,10 +498,18 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
 private fun AudienceSelector(label: String, value: String, onChange: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             listOf("everyone" to "Everyone", "followers" to "Followers", "nobody" to "Nobody").forEach { (key, text) ->
                 OutlinedButton(onClick = { onChange(key) }) {
-                    Text(if (value == key) "● $text" else text, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        if (value == key) "● $text" else text,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }

@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,7 @@ import chatty.techvisiondz.com.core.ui.PostCard
 import chatty.techvisiondz.com.core.ui.ReportDialog
 import chatty.techvisiondz.com.core.ui.ScreenHeader
 import chatty.techvisiondz.com.core.ui.UserRow
+import chatty.techvisiondz.com.core.ui.VerifiedBadge
 import chatty.techvisiondz.com.core.ui.readPickedFile
 import chatty.techvisiondz.com.core.util.formatCount
 
@@ -179,15 +182,28 @@ fun UserProfileScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Avatar(profile.displayName, profile.avatarUrl, size = 64.dp)
                                 Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(profile.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        if (profile.isVip) Text(" 🟡", color = MaterialTheme.colorScheme.tertiary)
-                                        else if (profile.verified) Text(" 🔵", color = MaterialTheme.colorScheme.primary)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            profile.displayName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (profile.isVip || profile.verified) {
+                                            VerifiedBadge(isOwner = profile.isVip)
+                                        }
                                     }
-                                    if (profile.isVip && !profile.vipTitle.isNullOrBlank()) {
-                                        Text(profile.vipTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                                    }
-                                    Text("@${profile.username}", color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        "@${profile.username}",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
                                     if (profile.isPrivate) Text("Private account", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
@@ -287,14 +303,22 @@ fun UserProfileScreen(
                 }
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val tabs = if (state.isOwnProfile) listOf("posts" to "Posts", "followers" to "Followers", "following" to "Following", "saved" to "Saved")
                         else listOf("posts" to "Posts", "followers" to "Followers", "following" to "Following")
                         tabs.forEach { (key, label) ->
                             OutlinedButton(onClick = { onTabSelected(key) }) {
-                                Text(if (state.tab == key) "● $label" else label, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    if (state.tab == key) "● $label" else label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }

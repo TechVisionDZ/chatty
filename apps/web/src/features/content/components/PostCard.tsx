@@ -34,9 +34,10 @@ interface PostCardProps {
   readonly currentUserId: string;
   readonly onChanged: () => Promise<void> | void;
   readonly onQuote?: ((post: Post) => void) | undefined;
+  readonly canManage?: boolean | undefined;
 }
 
-function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
+function PostBody({ post, currentUserId, onChanged, onQuote, canManage }: PostCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -53,7 +54,7 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
   const [sharePageId, setSharePageId] = useState('');
   const [shareCommunityId, setShareCommunityId] = useState('');
 
-  const isOwn = post.author_id === currentUserId;
+  const isOwn = post.author_id === currentUserId || Boolean(canManage);
   const [canModerate, setCanModerate] = useState(false);
   const [revealedAuthor, setRevealedAuthor] = useState<{
     author_id: string;
@@ -261,8 +262,7 @@ function PostBody({ post, currentUserId, onChanged, onQuote }: PostCardProps) {
                 >
                   {post.author.display_name}
                 </button>
-                {post.author.verified && <VerifiedMark />}
-                {post.author.is_vip && <VipBadge title={post.author.vip_title} />}
+                {post.author.is_vip ? <VipBadge /> : post.author.verified && <VerifiedMark />}
                 <span className="truncate text-slate-500 dark:text-slate-400">
                   @{post.author.username}
                 </span>

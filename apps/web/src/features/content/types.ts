@@ -112,6 +112,7 @@ export interface CreatePostInput {
   readonly content: string;
   readonly visibility: PostVisibility;
   readonly communityId: string | null;
+  readonly pageId?: string | null;
   readonly media: readonly MediaDraft[];
   readonly pollOptions: readonly string[] | null;
   readonly repostOf: string | null;
@@ -128,6 +129,7 @@ export const EMPTY_POST_INPUT: CreatePostInput = {
   content: '',
   visibility: 'public',
   communityId: null,
+  pageId: null,
   media: [],
   pollOptions: null,
   repostOf: null,

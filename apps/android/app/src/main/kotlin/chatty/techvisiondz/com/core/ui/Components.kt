@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +83,24 @@ fun Avatar(
             )
         }
     }
+}
+
+val LocalChattyOpenMenu = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Compact verification icon. Gold shield for the Chatty Platform Owner and the
+ * owner's Pages; blue verified mark for approved accounts and Pages. Icon-only
+ * with a screen-reader description, matching the web badge.
+ */
+@Composable
+fun VerifiedBadge(isOwner: Boolean) {
+    val label = if (isOwner) "Verified Platform owner" else "Verified account"
+    Icon(
+        imageVector = Icons.Filled.Verified,
+        contentDescription = label,
+        tint = if (isOwner) Color(0xFFD4A017) else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(16.dp),
+    )
 }
 
 @Composable
@@ -200,8 +223,19 @@ fun ScreenHeader(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val openMenu = LocalChattyOpenMenu.current
+        if (openMenu != null) {
+            IconButton(onClick = openMenu) {
+                Icon(
+                    imageVector = Icons.Filled.Menu,
+                    contentDescription = "Open navigation menu",
+                )
+            }
+        }
         if (onBack != null) {
-            TextButton(onClick = onBack) { Text("Back") }
+            IconButton(onClick = onBack) {
+                Text("Back", style = MaterialTheme.typography.labelLarge)
+            }
         }
         Text(
             text = title,
@@ -257,7 +291,13 @@ fun LabeledCheckbox(label: String, checked: Boolean, onCheckedChange: (Boolean) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

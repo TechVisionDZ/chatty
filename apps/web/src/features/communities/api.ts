@@ -1,3 +1,4 @@
+import { uploadPublicMedia } from '@/features/content/api';
 import { supabase } from '@/lib/supabase';
 
 interface PostgrestErrorLike {
@@ -177,6 +178,43 @@ export async function createCommunity(
     throw new Error('Community was created but no identifier was returned.');
   }
   return data;
+}
+
+export interface CommunityEditPatch {
+  readonly name?: string;
+  readonly description?: string | null;
+  readonly rules?: string | null;
+  readonly is_private?: boolean;
+  readonly avatar_url?: string | null;
+  readonly cover_url?: string | null;
+}
+
+export async function updateCommunity(
+  communityId: string,
+  patch: CommunityEditPatch,
+): Promise<void> {
+  const { error } = await supabase.from('communities').update(patch).eq('id', communityId);
+  throwIfError(error);
+}
+
+export async function uploadCommunityImage(
+  kind: 'avatar' | 'cover',
+  communityId: string,
+  userId: string,
+  file: File,
+): Promise<string> {
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Image must be 10 MB or smaller.');
+  }
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+    throw new Error('Use a JPEG, PNG, WebP or GIF image.');
+  }
+  const uploaded = await uploadPublicMedia('community-media', userId, file);
+  await updateCommunity(
+    communityId,
+    kind === 'avatar' ? { avatar_url: uploaded.url } : { cover_url: uploaded.url },
+  );
+  return uploaded.url;
 }
 
 export async function joinCommunity(communityId: string): Promise<'active' | 'pending'> {

@@ -235,6 +235,45 @@ class ChattyRepository {
         return hydratePosts(rows, viewerId, includeNested = true)
     }
 
+    suspend fun fetchPagePosts(viewerId: String?, pageId: String, limit: Int = 20, offset: Int = 0): List<Post> {
+        val rows = rpcArray(
+            "get_page_posts",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_limit", limit)
+                put("p_offset", offset)
+            },
+        )
+        return hydratePosts(rows, viewerId, includeNested = false)
+    }
+
+    suspend fun createPagePost(
+        pageId: String,
+        content: String,
+        media: List<UploadedMedia> = emptyList(),
+        mediaTypes: List<String> = emptyList(),
+    ): String {
+        val params = buildJsonObject {
+            put("p_page_id", pageId)
+            put("p_content", content)
+            put(
+                "p_media",
+                buildJsonArray {
+                    media.forEachIndexed { index, item ->
+                        add(
+                            buildJsonObject {
+                                put("type", mediaTypes.getOrElse(index) { "image" })
+                                put("storage_path", item.storagePath)
+                                put("url", item.url)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+        return rpcScalar("create_page_post", params) ?: throw IllegalStateException("Post was not created.")
+    }
+
     suspend fun fetchBookmarkedPosts(viewerId: String): List<Post> {
         val bookmarks = select("bookmarks") {
             filter { eq("user_id", viewerId) }
@@ -392,6 +431,7 @@ class ChattyRepository {
                 content = row.str("content"),
                 visibility = row.strOrNull("visibility") ?: "public",
                 communityId = row.strOrNull("community_id"),
+                pageId = row.strOrNull("page_id"),
                 repostOf = row.strOrNull("repost_of"),
                 quotedPostId = row.strOrNull("quoted_post_id"),
                 linkUrl = row.strOrNull("link_url"),
@@ -1231,6 +1271,43 @@ class ChattyRepository {
         )
     }
 
+    suspend fun updateCommunity(
+        communityId: String,
+        name: String? = null,
+        description: String? = null,
+        rules: String? = null,
+        isPrivate: Boolean? = null,
+    ) {
+        val payload = buildJsonObject {
+            if (name != null) put("name", name.trim())
+            if (description != null) put("description", description.trim().ifBlank { null as String? })
+            if (rules != null) put("rules", rules.trim().ifBlank { null as String? })
+            if (isPrivate != null) put("is_private", isPrivate)
+        }
+        if (payload.isEmpty()) return
+        postgrest.from("chatty", "communities").update(payload) {
+            filter { eq("id", communityId) }
+        }
+    }
+
+    suspend fun uploadCommunityImage(
+        communityId: String,
+        userId: String,
+        kind: String,
+        bytes: ByteArray,
+        mime: String,
+        extension: String,
+    ): String {
+        val uploaded = uploadPublicMedia("community-media", userId, bytes, mime, extension)
+        val payload = buildJsonObject {
+            if (kind == "avatar") put("avatar_url", uploaded.url) else put("cover_url", uploaded.url)
+        }
+        postgrest.from("chatty", "communities").update(payload) {
+            filter { eq("id", communityId) }
+        }
+        return uploaded.url
+    }
+
     // ---------------------------------------------------------------------
     // Notifications
     // ---------------------------------------------------------------------
@@ -1466,6 +1543,7 @@ class ChattyRepository {
             slug = str("slug"),
             name = str("name"),
             description = strOrNull("description"),
+            rules = strOrNull("rules"),
             avatarUrl = strOrNull("avatar_url"),
             coverUrl = strOrNull("cover_url"),
             isPrivate = bool("is_private"),
@@ -1547,28 +1625,69 @@ class ChattyRepository {
     suspend fun fetchMyPages(userId: String): List<JsonObject> =
         select("pages") { filter { eq("owner_id", userId) } }
 
-    suspend fun createPage(name: String, username: String, description: String?, category: String?): String? {
+    suspend fun createPage(
+        name: String,
+        username: String,
+        description: String?,
+        category: String?,
+        website: String? = null,
+        contactInfo: String? = null,
+        isPrivate: Boolean = false,
+    ): String? {
         val params = buildJsonObject {
             put("p_name", name)
             put("p_username", username)
             if (description != null) put("p_description", description)
             if (category != null) put("p_category", category)
-            put("p_contact_info", null)
-            put("p_website", null)
-            put("p_is_private", false)
+            if (!contactInfo.isNullOrBlank()) put("p_contact_info", contactInfo) else put("p_contact_info", null as String?)
+            if (!website.isNullOrBlank()) put("p_website", website) else put("p_website", null as String?)
+            put("p_is_private", isPrivate)
         }
         return rpcScalar("create_page", params)
     }
 
+    suspend fun fetchPageRole(pageId: String, userId: String): String? =
+        select("page_members") {
+            filter {
+                eq("page_id", pageId)
+                eq("user_id", userId)
+            }
+            limit(1)
+        }.firstOrNull()?.strOrNull("role")
+
+    suspend fun updatePage(pageId: String, patch: JsonObject) {
+        rpc(
+            "update_page",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_patch", patch)
+            },
+        )
+    }
+
+    suspend fun uploadPageImage(
+        pageId: String,
+        userId: String,
+        kind: String,
+        bytes: ByteArray,
+        mime: String,
+        extension: String,
+    ): String {
+        val bucket = if (kind == "avatar") "avatars" else "covers"
+        val uploaded = uploadPublicMedia(bucket, userId, bytes, mime, extension)
+        val patch = buildJsonObject {
+            if (kind == "avatar") put("avatar_url", uploaded.url) else put("cover_url", uploaded.url)
+        }
+        updatePage(pageId, patch)
+        return uploaded.url
+    }
+
     suspend fun followPage(pageId: String) {
-        postgrest.from("chatty", "page_members").insert(buildJsonObject {
-            put("page_id", pageId)
-            put("role", "follower")
-        })
+        rpc("follow_page", buildJsonObject { put("p_page_id", pageId) })
     }
 
     suspend fun unfollowPage(pageId: String, userId: String) {
-        postgrest.from("chatty", "page_members").delete { filter { eq("page_id", pageId); eq("user_id", userId) } }
+        rpc("unfollow_page", buildJsonObject { put("p_page_id", pageId) })
     }
 
 
@@ -1581,6 +1700,13 @@ class ChattyRepository {
             ownerId = str("owner_id"),
             isOwnerPage = bool("is_owner_page"),
             verified = bool("verified"),
+            avatarUrl = strOrNull("avatar_url"),
+            coverUrl = strOrNull("cover_url"),
+            category = strOrNull("category"),
+            website = strOrNull("website"),
+            contactInfo = strOrNull("contact_info"),
+            isPrivate = bool("is_private"),
+            followersCount = int("followers_count"),
         )
 
 }

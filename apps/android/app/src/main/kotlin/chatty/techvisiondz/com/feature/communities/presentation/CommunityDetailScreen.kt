@@ -1,13 +1,19 @@
 package chatty.techvisiondz.com.feature.communities.presentation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,9 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import coil3.compose.AsyncImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,9 +43,13 @@ import chatty.techvisiondz.com.core.model.Community
 import chatty.techvisiondz.com.core.model.CommunityMember
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.SearchUserRow
+import chatty.techvisiondz.com.core.ui.Avatar
 import chatty.techvisiondz.com.core.ui.EmptyState
 import chatty.techvisiondz.com.core.ui.ErrorBanner
+import chatty.techvisiondz.com.core.ui.LabeledCheckbox
 import chatty.techvisiondz.com.core.ui.LoadingRow
+import chatty.techvisiondz.com.core.ui.extensionForMime
+import chatty.techvisiondz.com.core.ui.readPickedFile
 import chatty.techvisiondz.com.core.ui.PostActions
 import chatty.techvisiondz.com.core.ui.PostCard
 import chatty.techvisiondz.com.core.ui.ReportDialog
@@ -160,6 +173,14 @@ class CommunityDetailViewModel(
         repo.reportContent("community", communityId, reason, details)
     }
 
+    fun updateCommunity(name: String, description: String?, rules: String?, isPrivate: Boolean) = act {
+        repo.updateCommunity(communityId, name = name, description = description, rules = rules, isPrivate = isPrivate)
+    }
+
+    fun uploadImage(kind: String, bytes: ByteArray, mime: String) = act {
+        repo.uploadCommunityImage(communityId, viewerId, kind, bytes, mime, extensionForMime(mime))
+    }
+
     private fun target(post: Post): Post = if (post.repostOf != null && post.content.isBlank()) post.repost ?: post else post
 
     private fun updatePost(postId: String, transform: (Post) -> Post) {
@@ -238,6 +259,13 @@ fun CommunityDetailRoute(
     },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) context.readPickedFile(uri)?.let { viewModel.uploadImage("avatar", it.bytes, it.mime) }
+    }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) context.readPickedFile(uri)?.let { viewModel.uploadImage("cover", it.bytes, it.mime) }
+    }
     CommunityDetailScreen(
         state = state,
         viewerId = viewerId,
@@ -263,6 +291,9 @@ fun CommunityDetailRoute(
         onSetRole = viewModel::setRole,
         onRemoveMember = viewModel::removeMember,
         onBan = viewModel::ban,
+        onUpdateCommunity = viewModel::updateCommunity,
+        onPickAvatar = { avatarPicker.launch("image/*") },
+        onPickCover = { coverPicker.launch("image/*") },
     )
 }
 
@@ -292,8 +323,12 @@ fun CommunityDetailScreen(
     onSetRole: (String, String) -> Unit,
     onRemoveMember: (String) -> Unit,
     onBan: (String, Boolean) -> Unit,
+    onUpdateCommunity: (String, String?, String?, Boolean) -> Unit = { _, _, _, _ -> },
+    onPickAvatar: () -> Unit = {},
+    onPickCover: () -> Unit = {},
 ) {
     var reportCommunity by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var reportPost by remember { mutableStateOf<Post?>(null) }
     var inviteQuery by remember { mutableStateOf("") }
     val community = state.community
@@ -315,10 +350,30 @@ fun CommunityDetailScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     ) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(community.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("@${community.slug} · ${community.membersCount} members" + if (community.isPrivate) " · private" else "", style = MaterialTheme.typography.bodySmall)
+                            if (!community.coverUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = community.coverUrl,
+                                    contentDescription = "Group cover",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxWidth().height(130.dp),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Avatar(name = community.name, url = community.avatarUrl, size = 48.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(community.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2)
+                                    Text("@${community.slug} · ${community.membersCount} members" + if (community.isPrivate) " · private" else "", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             community.description?.let { Text(it) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!community.rules.isNullOrBlank()) {
+                                Text("Rules", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                Text(community.rules, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 when {
                                     community.isMember -> {
                                         Button(onClick = onCompose) { Text("New post") }
@@ -334,12 +389,18 @@ fun CommunityDetailScreen(
                                         Button(onClick = onToggleMembership) { Text(if (community.isPrivate) "Request to join" else "Join") }
                                     }
                                 }
+                                if (state.canManage) {
+                                    OutlinedButton(onClick = { editing = true }) { Text("Manage group") }
+                                }
                             }
                         }
                     }
                 }
                 item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         val tabs = buildList {
                             add("posts" to "Posts")
                             add("members" to "Members")
@@ -350,7 +411,7 @@ fun CommunityDetailScreen(
                         }
                         tabs.forEach { (key, label) ->
                             OutlinedButton(onClick = { onTabSelected(key) }) {
-                                Text(if (state.tab == key) "● $label" else label, style = MaterialTheme.typography.labelSmall)
+                                Text(if (state.tab == key) "● $label" else label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -460,6 +521,35 @@ fun CommunityDetailScreen(
         }
     }
 
+    if (editing && community != null) {
+        var name by remember(community.id) { mutableStateOf(community.name) }
+        var description by remember(community.id) { mutableStateOf(community.description.orEmpty()) }
+        var rules by remember(community.id) { mutableStateOf(community.rules.orEmpty()) }
+        var isPrivate by remember(community.id) { mutableStateOf(community.isPrivate) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Manage group") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onPickAvatar) { Text("Change picture") }
+                        OutlinedButton(onClick = onPickCover) { Text("Change cover") }
+                    }
+                    OutlinedTextField(value = name, onValueChange = { name = it.take(80) }, label = { Text("Name") }, singleLine = true)
+                    OutlinedTextField(value = description, onValueChange = { description = it.take(1000) }, label = { Text("Description") })
+                    OutlinedTextField(value = rules, onValueChange = { rules = it.take(1000) }, label = { Text("Rules") })
+                    LabeledCheckbox("Private group", isPrivate) { isPrivate = it }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateCommunity(name, description.ifBlank { null }, rules.ifBlank { null }, isPrivate)
+                    editing = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
     if (reportCommunity) {
         ReportDialog(
             targetLabel = "community",

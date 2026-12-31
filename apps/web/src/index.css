@@ -29,6 +29,20 @@
 
   body {
     @apply bg-slate-50 font-sans text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+    overflow-wrap: break-word;
+    word-break: normal;
+    line-height: 1.5;
+  }
+
+  button,
+  a,
+  label {
+    text-wrap: balance;
+  }
+
+  /* Arabic and other RTL user content keeps correct direction and wrapping. */
+  [dir='rtl'] {
+    text-align: right;
   }
 }
 

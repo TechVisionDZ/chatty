@@ -17,6 +17,7 @@ interface PostComposerProps {
   readonly displayName: string;
   readonly avatarUrl: string | null;
   readonly communityId: string | null;
+  readonly pageId?: string | null | undefined;
   readonly quotedPost: Post | null;
   readonly onCreated: () => Promise<void> | void;
   readonly onCancelQuote?: (() => void) | undefined;
@@ -30,6 +31,7 @@ export function PostComposer({
   displayName,
   avatarUrl,
   communityId,
+  pageId = null,
   quotedPost,
   onCreated,
   onCancelQuote,
@@ -93,7 +95,8 @@ export function PostComposer({
     setError(null);
 
     const trimmed = content.trim();
-    const pollValues = pollEnabled ? pollOptions.map((value) => value.trim()).filter(Boolean) : [];
+    const pollValues =
+      pollEnabled && !pageId ? pollOptions.map((value) => value.trim()).filter(Boolean) : [];
     if (!trimmed && files.length === 0 && pollValues.length === 0 && !quotedPost) {
       setError('Write something, attach media, add a poll or quote a post.');
       return;
@@ -134,6 +137,7 @@ export function PostComposer({
         content: trimmed,
         visibility: communityId ? 'community' : visibility,
         communityId,
+        pageId,
         media,
         pollOptions: pollEnabled ? pollValues : null,
         quotedPostId: quotedPost?.id ?? null,
@@ -350,13 +354,13 @@ export function PostComposer({
                 setPollEnabled((previous) => !previous);
                 setFiles([]);
               }}
-              disabled={Boolean(quotedPost)}
+              disabled={Boolean(quotedPost) || Boolean(pageId)}
               aria-pressed={pollEnabled}
               className={btnSecondary}
             >
               {pollEnabled ? 'Remove poll' : 'Add poll'}
             </button>
-            {!communityId && (
+            {!communityId && !pageId && (
               <label className="ml-auto flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <span>Audience</span>
                 <select

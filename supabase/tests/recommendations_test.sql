@@ -51,6 +51,11 @@ INSERT INTO chatty.pages (owner_id, name, username, category, is_private) VALUES
 INSERT INTO chatty.communities (owner_id, slug, name, description, is_private) VALUES
     ('b2222222-2222-4222-8222-222222222202', 'learning_group', 'Learning Group', 'Education and science discussions', FALSE);
 
+SELECT set_config('test.edu_post_id', id::text, true)
+FROM chatty.posts WHERE content LIKE '%Education guide%' LIMIT 1;
+SELECT set_config('test.private_post_id', id::text, true)
+FROM chatty.posts WHERE content LIKE '%Private account public post%' LIMIT 1;
+
 SET LOCAL ROLE authenticated;
 
 -- ----------------------------------------------------------------------------
@@ -216,15 +221,11 @@ SELECT set_config('request.jwt.claims',
 
 DO $$
 DECLARE
-    v_post UUID;
-    v_private UUID;
+    v_post UUID := current_setting('test.edu_post_id')::UUID;
+    v_private UUID := current_setting('test.private_post_id')::UUID;
     v_feedback UUID;
     v_count INTEGER;
 BEGIN
-    SELECT id INTO v_post FROM chatty.posts
-    WHERE content LIKE '%Education guide%' LIMIT 1;
-    SELECT id INTO v_private FROM chatty.posts
-    WHERE content LIKE '%Private account public post%' LIMIT 1;
 
     -- Unauthorized feedback on a non-viewable private post is denied.
     BEGIN
@@ -294,8 +295,8 @@ BEGIN
     WHERE content LIKE '%Hidden by moderation%';
     ASSERT v_count = 0, 'Moderation-hidden post remains excluded';
 
-    -- Deleting the preference must not delete the underlying post.
-    SELECT count(*) INTO v_count FROM chatty.posts
+    -- User filtering must not delete the underlying shared post.
+    SELECT count(*) INTO v_count FROM chatty.get_posts(p_limit => 100)
     WHERE content LIKE '%Explicit spam test content%';
     ASSERT v_count = 1, 'User filtering never deletes shared content';
 END $$;

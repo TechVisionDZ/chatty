@@ -8,7 +8,7 @@ export const SCRIPT_DIR = path.join(REPO_ROOT, '.github', 'scripts', 'supabase-m
 export const PREFIX = '202603010000';
 
 export const ALL_VERSIONS = Array.from(
-  { length: 18 },
+  { length: 22 },
   (_, index) => `${PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 export const BASELINE_VERSIONS = ALL_VERSIONS.slice(0, 12);

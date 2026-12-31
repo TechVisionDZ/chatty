@@ -26,6 +26,10 @@ import {
 import { fetchMyPages, type PageRecord } from '@/features/pages/api';
 import { fetchMyRoles } from '@/features/profile/api';
 import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/moderation/api';
+import {
+  recordContentFeedback,
+  type FeedbackType,
+} from '@/features/recommendations/api';
 import { errorMessage, formatCount, formatRelativeTime } from '@/lib/format';
 import { navigate } from '@/lib/router';
 
@@ -35,9 +39,19 @@ interface PostCardProps {
   readonly onChanged: () => Promise<void> | void;
   readonly onQuote?: ((post: Post) => void) | undefined;
   readonly canManage?: boolean | undefined;
+  readonly reason?: string | null | undefined;
+  readonly onFeedback?: ((post: Post, feedback: FeedbackType) => void) | undefined;
 }
 
-function PostBody({ post, currentUserId, onChanged, onQuote, canManage }: PostCardProps) {
+function PostBody({
+  post,
+  currentUserId,
+  onChanged,
+  onQuote,
+  canManage,
+  reason,
+  onFeedback,
+}: PostCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -148,6 +162,31 @@ function PostBody({ post, currentUserId, onChanged, onQuote, canManage }: PostCa
   };
 
   const handleHide = () => void run('hide', () => setPostHidden(post.id, true));
+
+  const handleFeedback = async (feedback: FeedbackType) => {
+    setBusy(`feedback-${feedback}`);
+    setError(null);
+    try {
+      await recordContentFeedback({
+        feedback,
+        postId: feedback === 'hide_author' ? null : post.id,
+        authorId: feedback === 'hide_author' ? post.author.id : null,
+      });
+      setReportNotice(
+        feedback === 'hide_author'
+          ? 'You will see fewer posts from this account.'
+          : feedback === 'hide_topic'
+            ? 'You will see fewer posts on this topic.'
+            : 'Feedback saved. Your feed will adjust.',
+      );
+      onFeedback?.(post, feedback);
+      await onChanged();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
   const handleArchive = () => void run('archive', () => setPostArchived(post.id, true));
   const handleRestore = () => void run('restore', () => setPostArchived(post.id, false));
 
@@ -294,6 +333,9 @@ function PostBody({ post, currentUserId, onChanged, onQuote, canManage }: PostCa
           </div>
           {post.location && (
             <p className="text-xs text-slate-500 dark:text-slate-400">📍 {post.location}</p>
+          )}
+          {reason && (
+            <p className="text-xs text-electric-blue-600 dark:text-ice-cyan-400">✨ {reason}</p>
           )}
         </div>
         {isOwn && !editing && (
@@ -642,6 +684,58 @@ function PostBody({ post, currentUserId, onChanged, onQuote, canManage }: PostCa
           </button>
         )}
       </footer>
+
+      {!isOwn && (
+        <div
+          className="flex flex-wrap items-center gap-1 border-t border-slate-200/70 pt-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400"
+          role="group"
+          aria-label="Tune your feed"
+        >
+          <span className="mr-1 font-medium">Tune feed:</span>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void handleFeedback('not_interested')}
+            className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+          >
+            Not interested
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void handleFeedback('show_less')}
+            className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+          >
+            Show less like this
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void handleFeedback('hide_post')}
+            className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+          >
+            Hide this post
+          </button>
+          {!post.is_anonymous && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void handleFeedback('hide_author')}
+              className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+            >
+              Hide content from this account
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void handleFeedback('hide_topic')}
+            className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+          >
+            Hide this topic
+          </button>
+        </div>
+      )}
 
       <Modal open={shareOpen} title="Share post" onClose={() => setShareOpen(false)}>
         <div className="space-y-3 text-sm">

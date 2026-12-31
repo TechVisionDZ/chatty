@@ -69,6 +69,7 @@ const verifyFiles = [
   'verify_15.sql',
   'verify_history.sql',
   'verify_15_not_applied.sql',
+  'verify_22.sql',
 ];
 
 test('all verification SQL files are SELECT-only and read-only compatible', () => {
@@ -108,6 +109,7 @@ test('verification SQL files return exact success and clear failure markers', ()
       'CHATTY_RECOVERY_15_ABSENT_OK',
       'CHATTY_RECOVERY_15_ABSENT_FAILED',
     ],
+    'verify_22.sql': ['CHATTY_DEPLOY_VERIFY_22_OK', 'CHATTY_DEPLOY_VERIFY_22_FAILED'],
   };
   for (const [name, markers] of Object.entries(expectedMarkers)) {
     const raw = fs.readFileSync(path.join(SCRIPT_DIR, name), 'utf8');

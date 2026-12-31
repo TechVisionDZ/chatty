@@ -59,6 +59,8 @@ data class Post(
     val votedOptionId: String? = null,
     val repost: Post? = null,
     val quoted: Post? = null,
+    val recommendationReason: String? = null,
+    val recommendationTopics: List<String> = emptyList(),
 )
 
 data class Comment(
@@ -243,6 +245,67 @@ data class UserPreferences(
     val allowMentions: String = "everyone",
     val allowMessages: String = "everyone",
     val showActivityStatus: Boolean = false,
+)
+
+data class ContentPreferences(
+    val userId: String,
+    val interests: List<String> = emptyList(),
+    val customInterests: List<String> = emptyList(),
+    val preferEducational: Boolean = true,
+    val preferInformative: Boolean = true,
+    val preferTechScience: Boolean = false,
+    val preferFollowedSources: Boolean = true,
+    val discoverNewCreators: Boolean = true,
+    val preferDiversity: Boolean = true,
+    val filterStrength: String = "medium",
+    val hiddenCategories: List<String> = emptyList(),
+    val showExplanations: Boolean = true,
+)
+
+data class ContentFeedbackRecord(
+    val id: String,
+    val feedback: String,
+    val postId: String?,
+    val authorId: String?,
+    val topic: String?,
+    val createdAt: String,
+    val authorUsername: String?,
+    val authorDisplayName: String?,
+    val authorAvatarUrl: String?,
+    val postPreview: String?,
+)
+
+data class RecommendedPage(
+    val id: String,
+    val name: String,
+    val username: String,
+    val description: String?,
+    val avatarUrl: String?,
+    val category: String?,
+    val followersCount: Int,
+    val reason: String,
+)
+
+data class RecommendedGroup(
+    val id: String,
+    val name: String,
+    val slug: String,
+    val description: String?,
+    val avatarUrl: String?,
+    val membersCount: Int,
+    val reason: String,
+)
+
+data class RecommendedAccount(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val bio: String?,
+    val avatarUrl: String?,
+    val verified: Boolean,
+    val followersCount: Int,
+    val mutualCount: Int,
+    val reason: String,
 )
 
 data class BlockedOrMutedUser(

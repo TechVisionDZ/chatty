@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 21 },
+  { length: 22 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -19,6 +19,7 @@ const V18 = EXPECTED_VERSIONS[17];
 const V19 = EXPECTED_VERSIONS[18];
 const V20 = EXPECTED_VERSIONS[19];
 const V21 = EXPECTED_VERSIONS[20];
+const V22 = EXPECTED_VERSIONS[21];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -30,6 +31,7 @@ const SELECTABLE_RANGES = new Map([
   ['19', [V19]],
   ['20', [V20]],
   ['21', [V21]],
+  ['22', [V22]],
   ['14-15', [V14, V15]],
   ['13-15', [V13, V14, V15]],
   ['15-16', [V15, V16]],
@@ -229,6 +231,10 @@ function commandPlan(statusPath, planPath, range) {
 
   if (selectedVersions.includes(V21) && !remoteSet.has(V20) && !selectedVersions.includes(V20)) {
     fail(`Migration 21 (${V21}) requires migration 20 (${V20}) to be applied first.`);
+  }
+
+  if (selectedVersions.includes(V22) && !remoteSet.has(V21) && !selectedVersions.includes(V21)) {
+    fail(`Migration 22 (${V22}) requires migration 21 (${V21}) to be applied first.`);
   }
 
   const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));

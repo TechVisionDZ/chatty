@@ -13,6 +13,7 @@ import { supabase } from '@/lib/supabase';
 import { applyTheme, readStoredTheme } from '@/lib/theme';
 import { AdminPage } from '@/pages/AdminPage';
 import { CommunitiesPage } from '@/pages/CommunitiesPage';
+import { ContentPreferencesPage } from '@/pages/ContentPreferencesPage';
 import { CommunityDetailPage } from '@/pages/CommunityDetailPage';
 import { ExplorePage } from '@/pages/ExplorePage';
 import { FeedPage } from '@/pages/FeedPage';
@@ -96,6 +97,8 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     page = <NotificationsPage currentUserId={userId} />;
   } else if (first === 'saved') {
     page = <SavedPage currentUserId={userId} />;
+  } else if (first === 'content-preferences') {
+    page = <ContentPreferencesPage currentUserId={userId} />;
   } else if (first === 'settings') {
     page = <SettingsPage currentUserId={userId} email={session.user.email ?? null} />;
   } else if (first === 'admin') {

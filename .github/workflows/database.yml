@@ -71,6 +71,7 @@ jobs:
           done
           psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/social_graph_rpc_test.sql
           psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/features_rls_test.sql
+          psql -v ON_ERROR_STOP=1 -X -q -f supabase/tests/recommendations_test.sql
 
       - name: Run concurrency tests
         env:

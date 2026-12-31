@@ -43,6 +43,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.data.ChattyRepository
 import chatty.techvisiondz.com.core.model.FollowRequest
 import chatty.techvisiondz.com.core.model.Post
+import chatty.techvisiondz.com.core.model.RecommendedAccount
+import chatty.techvisiondz.com.core.model.RecommendedGroup
+import chatty.techvisiondz.com.core.model.RecommendedPage
 import chatty.techvisiondz.com.core.model.Story
 import chatty.techvisiondz.com.core.model.SuggestedUser
 import chatty.techvisiondz.com.core.ui.Avatar
@@ -69,6 +72,10 @@ data class FeedUiState(
     val stories: List<Story> = emptyList(),
     val suggestions: List<SuggestedUser> = emptyList(),
     val followRequests: List<FollowRequest> = emptyList(),
+    val recommendedPages: List<RecommendedPage> = emptyList(),
+    val recommendedGroups: List<RecommendedGroup> = emptyList(),
+    val recommendedAccounts: List<RecommendedAccount> = emptyList(),
+    val showReasons: Boolean = true,
     val isLoading: Boolean = false,
     val isActionBusy: Boolean = false,
     val error: String? = null,
@@ -90,18 +97,28 @@ class FeedViewModel(
         _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             runCatching {
-                val posts = repo.fetchFeed(viewerId)
+                val prefs = runCatching { repo.fetchContentPreferences(viewerId) }.getOrNull()
+                val showReasons = prefs?.showExplanations ?: true
+                val rawPosts = repo.fetchRecommendedPosts(viewerId, mode = "home", limit = 30, offset = 0)
+                val posts = if (showReasons) rawPosts else rawPosts.map { it.copy(recommendationReason = null) }
                 val stories = repo.listActiveStories(viewerId)
                 val suggestions = runCatching { repo.suggestedUsers(8) }.getOrDefault(emptyList())
                 val requests = runCatching { repo.incomingFollowRequests(10) }.getOrDefault(emptyList())
-                Triple(posts, stories, suggestions) to requests
-            }.onSuccess { (triple, requests) ->
+                val pages = runCatching { repo.fetchRecommendedPages(4) }.getOrDefault(emptyList())
+                val groups = runCatching { repo.fetchRecommendedGroups(4) }.getOrDefault(emptyList())
+                val accounts = runCatching { repo.fetchRecommendedAccounts(4) }.getOrDefault(emptyList())
+                FeedBundle(posts, stories, suggestions, requests, pages, groups, accounts, showReasons)
+            }.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
-                        posts = triple.first,
-                        stories = triple.second,
-                        suggestions = triple.third,
-                        followRequests = requests,
+                        posts = bundle.posts,
+                        stories = bundle.stories,
+                        suggestions = bundle.suggestions,
+                        followRequests = bundle.followRequests,
+                        recommendedPages = bundle.pages,
+                        recommendedGroups = bundle.groups,
+                        recommendedAccounts = bundle.accounts,
+                        showReasons = bundle.showReasons,
                         isLoading = false,
                         error = null,
                     )
@@ -182,6 +199,36 @@ class FeedViewModel(
         _uiState.update { it.copy(message = "Report submitted.") }
     }
 
+    fun submitFeedback(post: Post, feedback: String) = act {
+        val target = resolveNested(post)
+        repo.recordContentFeedback(
+            feedback = feedback,
+            postId = if (feedback == "hide_author") null else target.id,
+            authorId = if (feedback == "hide_author") target.authorId else null,
+        )
+        _uiState.update {
+            it.copy(
+                message = when (feedback) {
+                    "hide_author" -> "You will see fewer posts from this account."
+                    "hide_topic" -> "You will see fewer posts on this topic."
+                    else -> "Feedback saved. Your feed will adjust."
+                },
+            )
+        }
+        refresh()
+    }
+
+    private data class FeedBundle(
+        val posts: List<Post>,
+        val stories: List<Story>,
+        val suggestions: List<SuggestedUser>,
+        val followRequests: List<FollowRequest>,
+        val pages: List<RecommendedPage>,
+        val groups: List<RecommendedGroup>,
+        val accounts: List<RecommendedAccount>,
+        val showReasons: Boolean,
+    )
+
     fun createStory(bytes: ByteArray, mime: String, name: String, caption: String, privacy: String) = act {
         val ext = chatty.techvisiondz.com.core.ui.extensionForMime(mime)
         repo.createStory(viewerId, bytes, mime, ext, caption, privacy)
@@ -230,6 +277,8 @@ fun FeedRoute(
     onOpenProfile: (String) -> Unit,
     onQuote: (String) -> Unit,
     onOpenNotifications: () -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
+    onOpenCommunity: (String) -> Unit = {},
     viewModel: FeedViewModel = viewModel(key = "feed-$viewerId") { FeedViewModel(viewerId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -242,6 +291,9 @@ fun FeedRoute(
         onOpenProfile = onOpenProfile,
         onQuote = onQuote,
         onOpenNotifications = onOpenNotifications,
+        onOpenPage = onOpenPage,
+        onOpenCommunity = onOpenCommunity,
+        onFeedback = viewModel::submitFeedback,
         onLike = viewModel::toggleLike,
         onBookmark = viewModel::toggleBookmark,
         onRepost = viewModel::repost,
@@ -267,6 +319,9 @@ fun FeedScreen(
     onOpenProfile: (String) -> Unit,
     onQuote: (String) -> Unit,
     onOpenNotifications: () -> Unit = {},
+    onOpenPage: (String) -> Unit = {},
+    onOpenCommunity: (String) -> Unit = {},
+    onFeedback: (Post, String) -> Unit = { _, _ -> },
     onLike: (Post) -> Unit,
     onBookmark: (Post) -> Unit,
     onRepost: (Post) -> Unit,
@@ -345,6 +400,7 @@ fun FeedScreen(
                         onComment = { onOpenPost(it.id) },
                         onReport = { reportTarget = it },
                         onDelete = onDelete,
+                        onFeedback = onFeedback,
                     ),
                 )
                 if (post.poll.isNotEmpty()) {
@@ -355,6 +411,72 @@ fun FeedScreen(
                         post.poll.forEach { option ->
                             OutlinedButton(onClick = { onVote(option.id, post) }) {
                                 Text(option.optionText.take(18), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.recommendedPages.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Recommended Pages", fontWeight = FontWeight.SemiBold)
+                        state.recommendedPages.forEach { page ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenPage(page.id) }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Avatar(page.name, page.avatarUrl, size = 36.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(page.name, fontWeight = FontWeight.Medium)
+                                    if (state.showReasons) {
+                                        Text(page.reason, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.recommendedGroups.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Recommended Groups", fontWeight = FontWeight.SemiBold)
+                        state.recommendedGroups.forEach { group ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenCommunity(group.id) }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Avatar(group.name, group.avatarUrl, size = 36.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(group.name, fontWeight = FontWeight.Medium)
+                                    if (state.showReasons) {
+                                        Text(group.reason, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (state.recommendedAccounts.isNotEmpty()) {
+                item {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Recommended Accounts", fontWeight = FontWeight.SemiBold)
+                        state.recommendedAccounts.forEach { account ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { onOpenProfile(account.id) }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Avatar(account.displayName, account.avatarUrl, size = 36.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(account.displayName, fontWeight = FontWeight.Medium)
+                                    if (state.showReasons) {
+                                        Text(account.reason, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                         }
                     }

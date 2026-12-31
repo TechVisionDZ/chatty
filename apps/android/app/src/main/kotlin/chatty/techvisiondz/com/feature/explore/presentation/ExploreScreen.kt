@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,6 +31,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.data.ChattyRepository
 import chatty.techvisiondz.com.core.model.Community
 import chatty.techvisiondz.com.core.model.Post
+import chatty.techvisiondz.com.core.model.RecommendedAccount
+import chatty.techvisiondz.com.core.model.RecommendedGroup
+import chatty.techvisiondz.com.core.model.RecommendedPage
 import chatty.techvisiondz.com.core.model.SearchUserRow
 import chatty.techvisiondz.com.core.model.SuggestedUser
 import chatty.techvisiondz.com.core.model.TrendingTag
@@ -55,6 +59,11 @@ data class ExploreUiState(
     val communities: List<Community> = emptyList(),
     val trending: List<TrendingTag> = emptyList(),
     val suggested: List<SuggestedUser> = emptyList(),
+    val recommendedPosts: List<Post> = emptyList(),
+    val recommendedPages: List<RecommendedPage> = emptyList(),
+    val recommendedGroups: List<RecommendedGroup> = emptyList(),
+    val recommendedAccounts: List<RecommendedAccount> = emptyList(),
+    val showReasons: Boolean = true,
     val isLoading: Boolean = false,
     val hasSearched: Boolean = false,
     val error: String? = null,
@@ -75,10 +84,62 @@ class ExploreViewModel(
     private fun loadDiscovery() {
         viewModelScope.launch {
             runCatching {
-                repo.trendingHashtags(10) to repo.suggestedUsers(10)
-            }.onSuccess { (trending, suggested) ->
-                _uiState.update { it.copy(trending = trending, suggested = suggested) }
+                val prefs = runCatching { repo.fetchContentPreferences(viewerId) }.getOrNull()
+                val showReasons = prefs?.showExplanations ?: true
+                val rawPosts = repo.fetchRecommendedPosts(viewerId, mode = "explore", limit = 10, offset = 0)
+                val posts = if (showReasons) rawPosts else rawPosts.map { it.copy(recommendationReason = null) }
+                DiscoveryBundle(
+                    trending = repo.trendingHashtags(10),
+                    suggested = repo.suggestedUsers(10),
+                    posts = posts,
+                    pages = runCatching { repo.fetchRecommendedPages(4) }.getOrDefault(emptyList()),
+                    groups = runCatching { repo.fetchRecommendedGroups(4) }.getOrDefault(emptyList()),
+                    accounts = runCatching { repo.fetchRecommendedAccounts(4) }.getOrDefault(emptyList()),
+                    showReasons = showReasons,
+                )
+            }.onSuccess { bundle ->
+                _uiState.update {
+                    it.copy(
+                        trending = bundle.trending,
+                        suggested = bundle.suggested,
+                        recommendedPosts = bundle.posts,
+                        recommendedPages = bundle.pages,
+                        recommendedGroups = bundle.groups,
+                        recommendedAccounts = bundle.accounts,
+                        showReasons = bundle.showReasons,
+                    )
+                }
             }
+        }
+    }
+
+    private data class DiscoveryBundle(
+        val trending: List<TrendingTag>,
+        val suggested: List<SuggestedUser>,
+        val posts: List<Post>,
+        val pages: List<RecommendedPage>,
+        val groups: List<RecommendedGroup>,
+        val accounts: List<RecommendedAccount>,
+        val showReasons: Boolean,
+    )
+
+    fun submitFeedback(post: Post, feedback: String) {
+        val actual = target(post)
+        viewModelScope.launch {
+            runCatching {
+                repo.recordContentFeedback(
+                    feedback = feedback,
+                    postId = if (feedback == "hide_author") null else actual.id,
+                    authorId = if (feedback == "hide_author") actual.authorId else null,
+                )
+            }.onSuccess {
+                _uiState.update { state ->
+                    state.copy(
+                        recommendedPosts = state.recommendedPosts.filterNot { it.id == post.id },
+                        message = "Feedback saved. Your recommendations will adjust.",
+                    )
+                }
+            }.onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
         }
     }
 
@@ -228,6 +289,7 @@ fun ExploreRoute(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenCommunity: (String) -> Unit,
+    onOpenPage: (String) -> Unit = {},
     onQuote: (String) -> Unit,
     viewModel: ExploreViewModel = viewModel(key = "explore-$viewerId") { ExploreViewModel(viewerId) },
 ) {
@@ -241,6 +303,7 @@ fun ExploreRoute(
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenCommunity = onOpenCommunity,
+        onOpenPage = onOpenPage,
         onQuote = onQuote,
         onToggleFollow = viewModel::toggleFollow,
         onSuggestedFollow = viewModel::toggleSuggestedFollow,
@@ -250,6 +313,7 @@ fun ExploreRoute(
         onRepost = viewModel::repost,
         onVote = viewModel::vote,
         onReport = viewModel::reportPost,
+        onFeedback = viewModel::submitFeedback,
     )
 }
 
@@ -263,6 +327,7 @@ fun ExploreScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenCommunity: (String) -> Unit,
+    onOpenPage: (String) -> Unit = {},
     onQuote: (String) -> Unit,
     onToggleFollow: (SearchUserRow) -> Unit,
     onSuggestedFollow: (SuggestedUser) -> Unit,
@@ -272,6 +337,7 @@ fun ExploreScreen(
     onRepost: (Post) -> Unit,
     onVote: (String, Post) -> Unit,
     onReport: (Post, String, String) -> Unit,
+    onFeedback: (Post, String) -> Unit = { _, _ -> },
 ) {
     var reportTarget by remember { mutableStateOf<Post?>(null) }
     Column(Modifier.fillMaxSize()) {
@@ -366,6 +432,79 @@ fun ExploreScreen(
                     )
                 }
             } else {
+                if (state.recommendedPosts.isNotEmpty()) {
+                    item {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Recommended for you", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Ideas beyond your network, ranked by your interests and activity.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    items(state.recommendedPosts, key = { "rec-post-${it.id}" }) { post ->
+                        PostCard(
+                            post = post,
+                            viewerId = viewerId,
+                            actions = PostActions(
+                                onOpen = { onOpenPost(it.id) },
+                                onOpenProfile = onOpenProfile,
+                                onLike = onLike,
+                                onBookmark = onBookmark,
+                                onRepost = onRepost,
+                                onQuote = { onQuote(it.id) },
+                                onComment = { onOpenPost(it.id) },
+                                onReport = { reportTarget = it },
+                                onFeedback = onFeedback,
+                            ),
+                        )
+                    }
+                }
+                if (state.recommendedPages.isNotEmpty()) {
+                    item {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Recommended Pages", fontWeight = FontWeight.SemiBold)
+                            state.recommendedPages.forEach { page ->
+                                UserRow(
+                                    name = page.name,
+                                    username = if (state.showReasons) page.reason else "@${page.username}",
+                                    avatarUrl = page.avatarUrl,
+                                    onClick = { onOpenPage(page.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.recommendedGroups.isNotEmpty()) {
+                    item {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Recommended Groups", fontWeight = FontWeight.SemiBold)
+                            state.recommendedGroups.forEach { group ->
+                                UserRow(
+                                    name = group.name,
+                                    username = group.reason.takeIf { state.showReasons } ?: group.slug,
+                                    avatarUrl = group.avatarUrl,
+                                    onClick = { onOpenCommunity(group.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.recommendedAccounts.isNotEmpty()) {
+                    item {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Recommended Accounts", fontWeight = FontWeight.SemiBold)
+                            state.recommendedAccounts.forEach { account ->
+                                UserRow(
+                                    name = account.displayName,
+                                    username = (if (state.showReasons) account.reason else null) ?: "@${account.username}",
+                                    avatarUrl = account.avatarUrl,
+                                    onClick = { onOpenProfile(account.id) },
+                                )
+                            }
+                        }
+                    }
+                }
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Suggested people", fontWeight = FontWeight.SemiBold)

@@ -220,6 +220,7 @@ fun SettingsRoute(
     onOpenPermissions: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenSaved: () -> Unit = {},
+    onOpenContentPreferences: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(key = "settings-$viewerId") { SettingsViewModel(viewerId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -242,6 +243,7 @@ fun SettingsRoute(
         onOpenPermissions = onOpenPermissions,
         onOpenAbout = onOpenAbout,
         onOpenSaved = onOpenSaved,
+        onOpenContentPreferences = onOpenContentPreferences,
         onDismissMessage = viewModel::clearMessage,
     )
 }
@@ -266,6 +268,7 @@ fun SettingsScreen(
     onOpenPermissions: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenSaved: () -> Unit = {},
+    onOpenContentPreferences: () -> Unit = {},
     onDismissMessage: () -> Unit,
 ) {
     var confirmDeactivate by remember { mutableStateOf(false) }
@@ -299,6 +302,16 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+            item {
+                SettingsSection("Content Preferences / تفضيلات المحتوى") {
+                    Text(
+                        "Choose interests, tune recommendations, filter unwanted content, and review hidden accounts and topics. Shared between Web and Android.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = onOpenContentPreferences) { Text("Open Content Preferences") }
                 }
             }
             if (prefs != null) {

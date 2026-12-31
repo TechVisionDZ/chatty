@@ -273,6 +273,23 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
         </div>
       )}
 
+      <section className="space-y-3 rounded-2xl border border-electric-blue-500/30 bg-electric-blue-500/5 p-4 dark:border-ice-cyan-400/30">
+        <h2 className="text-base font-semibold">
+          Content Preferences <span lang="ar" dir="rtl">/ تفضيلات المحتوى</span>
+        </h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Choose your interests, tune recommendations, filter unwanted content, and review hidden
+          accounts and topics. These preferences apply on Web and Android.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('content-preferences')}
+          className={btnPrimary}
+        >
+          Open Content Preferences
+        </button>
+      </section>
+
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
         <h2 className="text-base font-semibold">Appearance</h2>
         <label className="block max-w-xs">

@@ -35,6 +35,7 @@ data class PostActions(
     val onComment: (Post) -> Unit = {},
     val onReport: (Post) -> Unit = {},
     val onDelete: ((Post) -> Unit)? = null,
+    val onFeedback: ((Post, String) -> Unit)? = null,
 )
 
 @Composable
@@ -99,6 +100,14 @@ fun PostCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            post.recommendationReason?.let { reason ->
+                Text(
+                    text = "Recommended: $reason",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             if (post.isAnonymous && post.authorId != viewerId) {
@@ -183,6 +192,28 @@ fun PostCard(
                 TextButton(onClick = { actions.onReport(post) }) { Text("Report") }
                 if (viewerId != null && post.authorId == viewerId && actions.onDelete != null) {
                     TextButton(onClick = { actions.onDelete.invoke(post) }) { Text("Delete") }
+                }
+            }
+            actions.onFeedback?.let { feedback ->
+                if (viewerId == null || post.authorId != viewerId) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Tune feed:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { feedback(post, "not_interested") }) { Text("Not interested", maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { feedback(post, "show_less") }) { Text("Show less", maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { feedback(post, "hide_post") }) { Text("Hide post", maxLines = 1, softWrap = false) }
+                        if (!post.isAnonymous) {
+                            TextButton(onClick = { feedback(post, "hide_author") }) { Text("Hide account", maxLines = 1, softWrap = false) }
+                        }
+                        TextButton(onClick = { feedback(post, "hide_topic") }) { Text("Hide topic", maxLines = 1, softWrap = false) }
+                    }
                 }
             }
         }

@@ -14,6 +14,18 @@ import {
   unfollowUser,
 } from '@/features/social/api';
 import type { SearchUser } from '@/features/social/types';
+import {
+  fetchContentPreferences,
+  fetchRecommendedAccounts,
+  fetchRecommendedGroups,
+  fetchRecommendedPages,
+  fetchRecommendedPosts,
+  type RecommendedAccount,
+  type RecommendedGroup,
+  type RecommendedPage,
+  type RecommendedPost,
+} from '@/features/recommendations/api';
+import { RecommendationRail } from '@/features/recommendations/components/RecommendationRail';
 import { errorMessage } from '@/lib/format';
 import { navigate, type HashLocation } from '@/lib/router';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
@@ -41,12 +53,40 @@ export function ExplorePage({ currentUserId, location }: ExplorePageProps) {
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(0);
+  const [recPosts, setRecPosts] = useState<readonly RecommendedPost[]>([]);
+  const [recPages, setRecPages] = useState<readonly RecommendedPage[]>([]);
+  const [recGroups, setRecGroups] = useState<readonly RecommendedGroup[]>([]);
+  const [recAccounts, setRecAccounts] = useState<readonly RecommendedAccount[]>([]);
+  const [showReasons, setShowReasons] = useState(true);
+  const [recLoading, setRecLoading] = useState(true);
 
   useEffect(() => {
     fetchTrendingHashtags(10)
       .then(setTrending)
       .catch(() => undefined);
   }, []);
+
+  const loadRecommendations = useCallback(async () => {
+    setRecLoading(true);
+    try {
+      const [posts, pages, groups, accounts, prefs] = await Promise.all([
+        fetchRecommendedPosts(currentUserId, 'explore', 10, 0).catch(() => [] as RecommendedPost[]),
+        fetchRecommendedPages(4).catch(() => [] as RecommendedPage[]),
+        fetchRecommendedGroups(4).catch(() => [] as RecommendedGroup[]),
+        fetchRecommendedAccounts(4).catch(() => [] as RecommendedAccount[]),
+        fetchContentPreferences(currentUserId).catch(() => null),
+      ]);
+      setRecPosts(posts);
+      setRecPages(pages);
+      setRecGroups(groups);
+      setRecAccounts(accounts);
+      setShowReasons(prefs?.show_explanations !== false);
+    } finally {
+      setRecLoading(false);
+    }
+  }, [currentUserId]);
+
+  useAsyncEffect(() => loadRecommendations(), [loadRecommendations, currentUserId]);
 
   const runSearch = useCallback(
     async (term: string, tag: string | null, activeTab: Tab, pageIndex: number) => {
@@ -267,13 +307,46 @@ export function ExplorePage({ currentUserId, location }: ExplorePageProps) {
 
         {tab === 'posts' && (
           <div className="space-y-4">
-            {loading && posts.length === 0 ? (
+            {!submitted && !hashtag ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold">Recommended for you</h2>
+                  <button
+                    type="button"
+                    onClick={() => navigate('content-preferences')}
+                    className="text-xs text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
+                  >
+                    Adjust recommendations
+                  </button>
+                </div>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Ideas and accounts beyond your network, ranked by your interests and activity.
+                  Search below to find specific posts, people or groups.
+                </p>
+                {recLoading ? (
+                  <p role="status" className="text-sm text-slate-500">
+                    Loading recommendations…
+                  </p>
+                ) : recPosts.length === 0 ? (
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    No recommendations yet. Try choosing interests in Content Preferences or
+                    searching for topics.
+                  </p>
+                ) : (
+                  recPosts.map((post) => (
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      currentUserId={currentUserId}
+                      reason={showReasons ? post.recommendation_reason : null}
+                      onChanged={() => void loadRecommendations()}
+                    />
+                  ))
+                )}
+              </div>
+            ) : loading && posts.length === 0 ? (
               <p role="status" className="text-sm text-slate-500">
                 Searching posts…
-              </p>
-            ) : !submitted && !hashtag ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Enter a keyword or hashtag to search public posts.
               </p>
             ) : posts.length === 0 && !loading ? (
               <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -439,6 +512,12 @@ export function ExplorePage({ currentUserId, location }: ExplorePageProps) {
       </div>
 
       <aside className="space-y-4">
+        <RecommendationRail
+          pages={recPages}
+          groups={recGroups}
+          accounts={recAccounts}
+          showReasons={showReasons}
+        />
         <section className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 dark:border-slate-800/80 dark:bg-slate-900/50">
           <h2 className="text-sm font-semibold tracking-wide uppercase">Trending now</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">

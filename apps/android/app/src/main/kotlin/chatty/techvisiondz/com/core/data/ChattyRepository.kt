@@ -6,6 +6,8 @@ import chatty.techvisiondz.com.core.model.Comment
 import chatty.techvisiondz.com.core.model.Community
 import chatty.techvisiondz.com.core.model.CommunityInvitation
 import chatty.techvisiondz.com.core.model.CommunityMember
+import chatty.techvisiondz.com.core.model.ContentFeedbackRecord
+import chatty.techvisiondz.com.core.model.ContentPreferences
 import chatty.techvisiondz.com.core.model.ConversationItem
 import chatty.techvisiondz.com.core.model.FollowListUser
 import chatty.techvisiondz.com.core.model.FollowRequest
@@ -19,6 +21,9 @@ import chatty.techvisiondz.com.core.model.PageSummary
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.PostMedia
 import chatty.techvisiondz.com.core.model.ProfileDetail
+import chatty.techvisiondz.com.core.model.RecommendedAccount
+import chatty.techvisiondz.com.core.model.RecommendedGroup
+import chatty.techvisiondz.com.core.model.RecommendedPage
 import chatty.techvisiondz.com.core.model.SearchUserRow
 import chatty.techvisiondz.com.core.model.SocialLink
 import chatty.techvisiondz.com.core.model.Story
@@ -53,6 +58,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -251,6 +257,159 @@ class ChattyRepository {
         }
         val rows = rpcArray("get_posts", params)
         return hydratePosts(rows, viewerId, includeNested = true)
+    }
+
+    // ---------------------------------------------------------------------
+    // Personalized recommendations and content preferences (shared with Web)
+    // ---------------------------------------------------------------------
+
+    private fun stringList(row: JsonObject, key: String): List<String> =
+        (row[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
+
+    private fun parseContentPreferences(row: JsonObject, fallbackUserId: String): ContentPreferences =
+        ContentPreferences(
+            userId = row.strOrNull("user_id") ?: fallbackUserId,
+            interests = stringList(row, "interests"),
+            customInterests = stringList(row, "custom_interests"),
+            preferEducational = row["prefer_educational"]?.jsonPrimitive?.booleanOrNull ?: true,
+            preferInformative = row["prefer_informative"]?.jsonPrimitive?.booleanOrNull ?: true,
+            preferTechScience = row["prefer_tech_science"]?.jsonPrimitive?.booleanOrNull ?: false,
+            preferFollowedSources = row["prefer_followed_sources"]?.jsonPrimitive?.booleanOrNull ?: true,
+            discoverNewCreators = row["discover_new_creators"]?.jsonPrimitive?.booleanOrNull ?: true,
+            preferDiversity = row["prefer_diversity"]?.jsonPrimitive?.booleanOrNull ?: true,
+            filterStrength = row.strOrNull("filter_strength") ?: "medium",
+            hiddenCategories = stringList(row, "hidden_categories"),
+            showExplanations = row["show_explanations"]?.jsonPrimitive?.booleanOrNull ?: true,
+        )
+
+    suspend fun fetchContentPreferences(userId: String): ContentPreferences {
+        val row = rpcArray("get_my_content_preferences").firstOrNull()
+            ?: return ContentPreferences(userId)
+        return parseContentPreferences(row, userId)
+    }
+
+    suspend fun saveContentPreferences(userId: String, payload: JsonObject): ContentPreferences {
+        val row = rpcArray("update_content_preferences", buildJsonObject { put("p_payload", payload) }).firstOrNull()
+            ?: throw IllegalStateException("Content preferences were not saved.")
+        return parseContentPreferences(row, userId)
+    }
+
+    suspend fun fetchRecommendedPosts(
+        viewerId: String?,
+        mode: String = "home",
+        limit: Int = 20,
+        offset: Int = 0,
+    ): List<Post> {
+        val rows = rpcArray(
+            "get_recommended_posts",
+            buildJsonObject {
+                put("p_mode", mode)
+                put("p_limit", limit)
+                put("p_offset", offset)
+            },
+        )
+        val hydrated = hydratePosts(rows, viewerId, includeNested = true)
+        val meta = rows.associate { row ->
+            row.str("id") to Pair(
+                row.strOrNull("recommendation_reason"),
+                stringList(row, "recommendation_topics"),
+            )
+        }
+        return hydrated.map { post ->
+            val entry = meta[post.id]
+            post.copy(
+                recommendationReason = entry?.first,
+                recommendationTopics = entry?.second ?: emptyList(),
+            )
+        }
+    }
+
+    suspend fun fetchRecommendedPages(limit: Int = 6, offset: Int = 0): List<RecommendedPage> =
+        rpcArray(
+            "get_recommended_pages",
+            buildJsonObject { put("p_limit", limit); put("p_offset", offset) },
+        ).map {
+            RecommendedPage(
+                id = it.str("id"),
+                name = it.str("name"),
+                username = it.str("username"),
+                description = it.strOrNull("description"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                category = it.strOrNull("category"),
+                followersCount = it.int("followers_count"),
+                reason = it.strOrNull("recommendation_reason") ?: "Suggested Page to explore",
+            )
+        }
+
+    suspend fun fetchRecommendedGroups(limit: Int = 6, offset: Int = 0): List<RecommendedGroup> =
+        rpcArray(
+            "get_recommended_groups",
+            buildJsonObject { put("p_limit", limit); put("p_offset", offset) },
+        ).map {
+            RecommendedGroup(
+                id = it.str("id"),
+                name = it.str("name"),
+                slug = it.str("slug"),
+                description = it.strOrNull("description"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                membersCount = it.int("members_count"),
+                reason = it.strOrNull("recommendation_reason") ?: "Suggested Group to explore",
+            )
+        }
+
+    suspend fun fetchRecommendedAccounts(limit: Int = 6, offset: Int = 0): List<RecommendedAccount> =
+        rpcArray(
+            "get_recommended_accounts",
+            buildJsonObject { put("p_limit", limit); put("p_offset", offset) },
+        ).map {
+            RecommendedAccount(
+                id = it.str("id"),
+                username = it.str("username"),
+                displayName = it.strOrNull("display_name") ?: it.str("username"),
+                bio = it.strOrNull("bio"),
+                avatarUrl = it.strOrNull("avatar_url"),
+                verified = it.bool("verified"),
+                followersCount = it.int("followers_count"),
+                mutualCount = it.int("mutual_count"),
+                reason = it.strOrNull("recommendation_reason") ?: "New account to discover",
+            )
+        }
+
+    suspend fun recordContentFeedback(
+        feedback: String,
+        postId: String? = null,
+        authorId: String? = null,
+        topic: String? = null,
+    ) {
+        rpc(
+            "record_content_feedback",
+            buildJsonObject {
+                if (postId != null) put("p_post_id", postId)
+                if (authorId != null) put("p_author_id", authorId)
+                if (topic != null) put("p_topic", topic)
+                put("p_feedback", feedback)
+            },
+        )
+    }
+
+    suspend fun fetchHiddenContent(limit: Int = 100): List<ContentFeedbackRecord> =
+        rpcArray("get_my_content_feedback", buildJsonObject { put("p_limit", limit) }).map {
+            ContentFeedbackRecord(
+                id = it.str("id"),
+                feedback = it.str("feedback"),
+                postId = it.strOrNull("post_id"),
+                authorId = it.strOrNull("author_id"),
+                topic = it.strOrNull("topic"),
+                createdAt = it.str("created_at"),
+                authorUsername = it.strOrNull("author_username"),
+                authorDisplayName = it.strOrNull("author_display_name"),
+                authorAvatarUrl = it.strOrNull("author_avatar_url"),
+                postPreview = it.strOrNull("post_preview"),
+            )
+        }
+
+    suspend fun deleteContentFeedback(feedbackId: String) {
+        rpc("delete_content_feedback", buildJsonObject { put("p_feedback_id", feedbackId) })
     }
 
     suspend fun fetchPagePosts(viewerId: String?, pageId: String, limit: Int = 20, offset: Int = 0): List<Post> {

@@ -65,6 +65,7 @@ import chatty.techvisiondz.com.feature.post.presentation.PostDetailRoute
 import chatty.techvisiondz.com.feature.profile.presentation.UserProfileRoute
 import chatty.techvisiondz.com.feature.saved.presentation.SavedRoute
 import chatty.techvisiondz.com.feature.settings.presentation.AboutScreen
+import chatty.techvisiondz.com.feature.settings.presentation.ContentPreferencesRoute
 import chatty.techvisiondz.com.feature.settings.presentation.GuidelinesScreen
 import chatty.techvisiondz.com.feature.settings.presentation.PermissionsScreen
 import chatty.techvisiondz.com.feature.settings.presentation.PrivacyPolicyScreen
@@ -115,6 +116,7 @@ sealed interface ChattyScreen {
     data class Chat(val conversationId: String) : ChattyScreen
     data class CommunityDetail(val communityId: String) : ChattyScreen
     data object Settings : ChattyScreen
+    data object ContentPreferences : ChattyScreen
     data object Moderation : ChattyScreen
     data class Legal(val doc: String) : ChattyScreen
     data object Permissions : ChattyScreen
@@ -232,12 +234,15 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
                             onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
                             onOpenNotifications = { navigate(ChattyScreen.Notifications) },
+                            onOpenPage = { navigate(ChattyScreen.PageDetail(it)) },
+                            onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
                         )
                         ChattyScreen.Explore -> ExploreRoute(
                             viewerId = userId,
                             onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
                             onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
                             onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
+                            onOpenPage = { navigate(ChattyScreen.PageDetail(it)) },
                             onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
                         )
                         is ChattyScreen.Compose -> ComposeRoute(
@@ -324,6 +329,11 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             onOpenPermissions = { navigate(ChattyScreen.Permissions) },
                             onOpenAbout = { navigate(ChattyScreen.About) },
                             onOpenSaved = { navigate(ChattyScreen.Saved) },
+                            onOpenContentPreferences = { navigate(ChattyScreen.ContentPreferences) },
+                        )
+                        ChattyScreen.ContentPreferences -> ContentPreferencesRoute(
+                            viewerId = userId,
+                            onBack = { back() },
                         )
                         ChattyScreen.Moderation -> ModerationRoute(onBack = { back() })
                         is ChattyScreen.Legal -> {

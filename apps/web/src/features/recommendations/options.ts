@@ -99,7 +99,11 @@ export const FILTER_STRENGTHS: readonly (OptionItem & {
 })[] = [
   { key: 'off', label: 'Off', description: 'No personal filtering. Safety rules still apply.' },
   { key: 'low', label: 'Light', description: 'Only clear moderation signals are filtered.' },
-  { key: 'medium', label: 'Balanced', description: 'Combine moderation, reports and content signals.' },
+  {
+    key: 'medium',
+    label: 'Balanced',
+    description: 'Combine moderation, reports and content signals.',
+  },
   { key: 'high', label: 'Strong', description: 'Also reduce borderline and reported content.' },
 ];
 

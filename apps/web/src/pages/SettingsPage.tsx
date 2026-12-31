@@ -275,7 +275,10 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
 
       <section className="space-y-3 rounded-2xl border border-electric-blue-500/30 bg-electric-blue-500/5 p-4 dark:border-ice-cyan-400/30">
         <h2 className="text-base font-semibold">
-          Content Preferences <span lang="ar" dir="rtl">/ تفضيلات المحتوى</span>
+          Content Preferences{' '}
+          <span lang="ar" dir="rtl">
+            / تفضيلات المحتوى
+          </span>
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-300">
           Choose your interests, tune recommendations, filter unwanted content, and review hidden

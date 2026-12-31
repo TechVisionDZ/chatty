@@ -134,7 +134,10 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
   const hiddenAccounts = feedback.filter((item) => item.feedback === 'hide_author');
   const hiddenTopics = feedback.filter((item) => item.feedback === 'hide_topic');
   const feedbackHistory = feedback.filter(
-    (item) => item.feedback === 'not_interested' || item.feedback === 'show_less' || item.feedback === 'hide_post',
+    (item) =>
+      item.feedback === 'not_interested' ||
+      item.feedback === 'show_less' ||
+      item.feedback === 'hide_post',
   );
 
   return (
@@ -148,7 +151,10 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
           ← Back to Settings
         </button>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Content Preferences <span lang="ar" dir="rtl">/ تفضيلات المحتوى</span>
+          Content Preferences{' '}
+          <span lang="ar" dir="rtl">
+            / تفضيلات المحتوى
+          </span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Control what you see in your feed. These preferences are saved to your account and shared
@@ -190,8 +196,8 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
                 }
                 className={
                   active
-                    ? 'rounded-full border border-electric-blue-500 bg-electric-blue-500/15 px-3 py-1.5 text-xs font-semibold text-electric-blue-700 dark:text-ice-cyan-300'
-                    : 'rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-600 hover:border-electric-blue-400 dark:border-slate-700 dark:text-slate-300'
+                    ? 'text-electric-blue-700 dark:text-ice-cyan-300 rounded-full border border-electric-blue-500 bg-electric-blue-500/15 px-3 py-1.5 text-xs font-semibold'
+                    : 'hover:border-electric-blue-400 rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300'
                 }
               >
                 {active ? '✓ ' : ''}
@@ -241,7 +247,12 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
               placeholder="Add a custom interest"
               className={inputClass}
             />
-            <button type="button" disabled={busy} onClick={addCustomInterest} className={btnSecondary}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={addCustomInterest}
+              className={btnSecondary}
+            >
               Add
             </button>
           </div>
@@ -298,7 +309,7 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
                   onClick={() => void save({ filter_strength: item.key })}
                   className={
                     active
-                      ? 'rounded-lg border border-electric-blue-500 bg-electric-blue-500/15 px-3 py-1.5 text-xs font-semibold text-electric-blue-700 dark:text-ice-cyan-300'
+                      ? 'text-electric-blue-700 dark:text-ice-cyan-300 rounded-lg border border-electric-blue-500 bg-electric-blue-500/15 px-3 py-1.5 text-xs font-semibold'
                       : 'rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300'
                   }
                 >
@@ -412,8 +423,8 @@ export function ContentPreferencesPage({ currentUserId }: ContentPreferencesPage
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
         <h2 className="text-base font-semibold">Recommendation Feedback</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Your recent &quot;not interested&quot; and &quot;show less&quot; choices. Undo a choice
-          to let similar posts return.
+          Your recent &quot;not interested&quot; and &quot;show less&quot; choices. Undo a choice to
+          let similar posts return.
         </p>
         {feedbackHistory.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">

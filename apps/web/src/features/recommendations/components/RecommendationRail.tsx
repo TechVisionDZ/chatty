@@ -50,7 +50,10 @@ export function RecommendationRail({
           <h2 className="text-sm font-semibold tracking-wide uppercase">Recommended Pages</h2>
           <ul className="mt-3 space-y-2">
             {pages.map((page) => (
-              <li key={page.id} className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70">
+              <li
+                key={page.id}
+                className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70"
+              >
                 <button
                   type="button"
                   onClick={() => navigate(`p/${page.id}`)}
@@ -82,7 +85,10 @@ export function RecommendationRail({
           <h2 className="text-sm font-semibold tracking-wide uppercase">Recommended Groups</h2>
           <ul className="mt-3 space-y-2">
             {groups.map((group) => (
-              <li key={group.id} className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70">
+              <li
+                key={group.id}
+                className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70"
+              >
                 <button
                   type="button"
                   onClick={() => navigate(`c/${group.id}`)}
@@ -112,7 +118,10 @@ export function RecommendationRail({
           <h2 className="text-sm font-semibold tracking-wide uppercase">Recommended Accounts</h2>
           <ul className="mt-3 space-y-2">
             {accounts.map((account) => (
-              <li key={account.id} className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70">
+              <li
+                key={account.id}
+                className="rounded-xl border border-slate-200/70 p-2 dark:border-slate-800/70"
+              >
                 <button
                   type="button"
                   onClick={() => navigate(`u/${account.id}`)}
@@ -142,4 +151,3 @@ export function RecommendationRail({
     </div>
   );
 }
-

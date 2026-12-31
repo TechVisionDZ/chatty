@@ -434,6 +434,7 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = chatty, public, pg_temp
 AS $$
+#variable_conflict use_column
 DECLARE
     v_uid UUID := auth.uid();
     v_allowed_interests TEXT[] := ARRAY[
@@ -464,10 +465,10 @@ BEGIN
         RAISE EXCEPTION 'Invalid content preferences payload' USING ERRCODE = '22023';
     END IF;
 
-    INSERT INTO chatty.content_preferences (user_id)
+    INSERT INTO chatty.content_preferences AS cp (user_id)
     VALUES (v_uid)
-    ON CONFLICT (user_id) DO NOTHING;
-    SELECT * INTO v_current FROM chatty.content_preferences WHERE user_id = v_uid;
+    ON CONFLICT DO NOTHING;
+    SELECT cp.* INTO v_current FROM chatty.content_preferences cp WHERE cp.user_id = v_uid;
 
     v_interests := v_current.interests;
     v_custom := v_current.custom_interests;

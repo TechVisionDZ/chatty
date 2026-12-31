@@ -30,9 +30,7 @@ export interface ContentPreferences {
   readonly updated_at: string;
 }
 
-export type ContentPreferencesPatch = Partial<
-  Omit<ContentPreferences, 'user_id' | 'updated_at'>
->;
+export type ContentPreferencesPatch = Partial<Omit<ContentPreferences, 'user_id' | 'updated_at'>>;
 
 export function defaultContentPreferences(userId: string): ContentPreferences {
   return {
@@ -174,10 +172,7 @@ export async function fetchRecommendedPosts(
   });
 }
 
-export async function fetchRecommendedPages(
-  limit = 6,
-  offset = 0,
-): Promise<RecommendedPage[]> {
+export async function fetchRecommendedPages(limit = 6, offset = 0): Promise<RecommendedPage[]> {
   const { data, error } = await supabase.rpc('get_recommended_pages', {
     p_limit: limit,
     p_offset: offset,
@@ -189,10 +184,7 @@ export async function fetchRecommendedPages(
   }));
 }
 
-export async function fetchRecommendedGroups(
-  limit = 6,
-  offset = 0,
-): Promise<RecommendedGroup[]> {
+export async function fetchRecommendedGroups(limit = 6, offset = 0): Promise<RecommendedGroup[]> {
   const { data, error } = await supabase.rpc('get_recommended_groups', {
     p_limit: limit,
     p_offset: offset,
@@ -221,11 +213,7 @@ export async function fetchRecommendedAccounts(
 }
 
 export type FeedbackType =
-  | 'not_interested'
-  | 'show_less'
-  | 'hide_post'
-  | 'hide_author'
-  | 'hide_topic';
+  'not_interested' | 'show_less' | 'hide_post' | 'hide_author' | 'hide_topic';
 
 export interface ContentFeedbackRecord {
   readonly id: string;

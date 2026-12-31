@@ -266,7 +266,10 @@ function basePost(
   };
 }
 
-export async function hydratePosts(rows: readonly PostRow[], viewerId: string | null): Promise<Post[]> {
+export async function hydratePosts(
+  rows: readonly PostRow[],
+  viewerId: string | null,
+): Promise<Post[]> {
   if (rows.length === 0) {
     return [];
   }

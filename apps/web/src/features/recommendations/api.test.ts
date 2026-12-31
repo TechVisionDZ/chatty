@@ -21,11 +21,7 @@ import {
   recordContentFeedback,
   saveContentPreferences,
 } from './api';
-import {
-  INTEREST_OPTIONS,
-  HIDDEN_CATEGORY_OPTIONS,
-  validateCustomInterest,
-} from './options';
+import { INTEREST_OPTIONS, HIDDEN_CATEGORY_OPTIONS, validateCustomInterest } from './options';
 
 beforeEach(() => {
   rpcMock.mockReset();

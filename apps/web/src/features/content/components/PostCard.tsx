@@ -26,10 +26,7 @@ import {
 import { fetchMyPages, type PageRecord } from '@/features/pages/api';
 import { fetchMyRoles } from '@/features/profile/api';
 import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/moderation/api';
-import {
-  recordContentFeedback,
-  type FeedbackType,
-} from '@/features/recommendations/api';
+import { recordContentFeedback, type FeedbackType } from '@/features/recommendations/api';
 import { errorMessage, formatCount, formatRelativeTime } from '@/lib/format';
 import { navigate } from '@/lib/router';
 

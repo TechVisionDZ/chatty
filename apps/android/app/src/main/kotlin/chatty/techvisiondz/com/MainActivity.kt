@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chatty.techvisiondz.com.feature.explore.presentation.HashtagRoute
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.designsystem.theme.GlobalSocialNetworkTheme
@@ -129,6 +131,7 @@ sealed interface ChattyScreen {
     data class Legal(val doc: String) : ChattyScreen
     data object Permissions : ChattyScreen
     data object About : ChattyScreen
+    data class Hashtag(val tag: String) : ChattyScreen
 }
 
 private data class DrawerDestination(
@@ -143,6 +146,32 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
     val current = stack.last()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val repo = remember { chatty.techvisiondz.com.core.data.ChattyRepository() }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val sessionId = remember(userId) { "android_${userId.take(8)}_${java.util.UUID.randomUUID().toString().take(8)}" }
+
+    androidx.compose.runtime.DisposableEffect(userId, sessionId, lifecycleOwner) {
+        var isResumed = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            isResumed = event.targetState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        val job = scope.launch {
+            while (true) {
+                if (isResumed) {
+                    runCatching { repo.presenceHeartbeat(sessionId, "android") }
+                }
+                kotlinx.coroutines.delay(45_000L)
+            }
+        }
+
+        onDispose {
+            job.cancel()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            scope.launch { runCatching { repo.presenceEnd(sessionId) } }
+        }
+    }
 
     fun navigate(screen: ChattyScreen) {
         stack.add(screen)
@@ -258,6 +287,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
                             onOpenCommunity = { navigate(ChattyScreen.CommunityDetail(it)) },
                             onOpenPage = { navigate(ChattyScreen.PageDetail(it)) },
+                            onOpenHashtag = { navigate(ChattyScreen.Hashtag(it)) },
                             onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },
                         )
                         is ChattyScreen.Compose -> ComposeRoute(
@@ -395,6 +425,15 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                         }
                         ChattyScreen.Permissions -> PermissionsScreen(onBack = { back() })
                         ChattyScreen.About -> AboutScreen(onBack = { back() })
+                        is ChattyScreen.Hashtag -> HashtagRoute(
+                            viewerId = userId,
+                            tag = current.tag,
+                            onOpenPost = { navigate(ChattyScreen.PostDetail(it.id)) },
+                            onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
+                            onOpenShort = { navigate(ChattyScreen.Shorts(shortId = it)) },
+                            onHashtagClick = { navigate(ChattyScreen.Hashtag(it)) },
+                            onBack = { back() }
+                        )
                     }
                 }
             }

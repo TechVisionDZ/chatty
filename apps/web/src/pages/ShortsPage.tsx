@@ -54,6 +54,7 @@ export function ShortsPage({ currentUserId, focusShortId, hashtag }: ShortsPageP
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [muted, setMuted] = useState(false);
   const [commentsFor, setCommentsFor] = useState<ShortItem | null>(null);
   const [comments, setComments] = useState<readonly ShortComment[]>([]);
   const [commentText, setCommentText] = useState('');
@@ -137,6 +138,30 @@ export function ShortsPage({ currentUserId, focusShortId, hashtag }: ShortsPageP
     cards.forEach((card) => observer.observe(card));
     return () => observer.disconnect();
   }, [shorts.length]);
+
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) {
+      return;
+    }
+    const syncPlayback = () => {
+      const videos = Array.from(root.querySelectorAll<HTMLVideoElement>('video'));
+      videos.forEach((video, index) => {
+        video.muted = muted || index !== activeIndex;
+        if (index === activeIndex && !document.hidden) {
+          const playResult = video.play();
+          if (playResult && typeof playResult.catch === 'function') {
+            playResult.catch(() => undefined);
+          }
+        } else {
+          video.pause();
+        }
+      });
+    };
+    syncPlayback();
+    document.addEventListener('visibilitychange', syncPlayback);
+    return () => document.removeEventListener('visibilitychange', syncPlayback);
+  }, [activeIndex, shorts.length, muted]);
 
   useEffect(() => {
     const active = shorts[activeIndex];
@@ -420,7 +445,7 @@ export function ShortsPage({ currentUserId, focusShortId, hashtag }: ShortsPageP
                     <button
                       key={tag}
                       type="button"
-                      onClick={() => navigate(`shorts?tag=${encodeURIComponent(tag)}`)}
+                      onClick={() => navigate(`hashtag/${encodeURIComponent(tag)}`)}
                       className="rounded-full bg-white/15 px-2 py-0.5 text-xs hover:bg-white/25"
                     >
                       #{tag}
@@ -456,6 +481,14 @@ export function ShortsPage({ currentUserId, focusShortId, hashtag }: ShortsPageP
                     className="rounded-full bg-white/15 px-3 py-1.5 text-white"
                     label="Send in chat"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setMuted((value) => !value)}
+                    className="rounded-full bg-white/15 px-3 py-1.5"
+                    aria-label={muted ? 'Unmute active short' : 'Mute active short'}
+                  >
+                    {muted ? 'Unmute' : 'Mute'}
+                  </button>
                   <span className="text-white/70">👁 {short.views_count}</span>
                   <span className="text-white/60">{formatRelativeTime(short.created_at)}</span>
                   <button

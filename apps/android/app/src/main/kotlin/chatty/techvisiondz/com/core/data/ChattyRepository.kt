@@ -38,18 +38,14 @@ import chatty.techvisiondz.com.core.model.Story
 import chatty.techvisiondz.com.core.model.SuggestedUser
 import chatty.techvisiondz.com.core.model.TrendingTag
 import chatty.techvisiondz.com.core.model.UploadedMedia
+import chatty.techvisiondz.com.core.model.HashtagOverview
+import chatty.techvisiondz.com.core.model.UserPresenceStatus
+import chatty.techvisiondz.com.core.model.VerificationEvent
+import chatty.techvisiondz.com.core.util.parseJsonObject
 import chatty.techvisiondz.com.core.model.UserPreferences
 import chatty.techvisiondz.com.core.network.SupabaseClientInstance
 import chatty.techvisiondz.com.core.util.ChattyJson
-import chatty.techvisiondz.com.core.util.array
-import chatty.techvisiondz.com.core.util.bool
-import chatty.techvisiondz.com.core.util.int
-import chatty.techvisiondz.com.core.util.int
-import chatty.techvisiondz.com.core.util.parseJsonArray
-import chatty.techvisiondz.com.core.util.parseScalarString
-import chatty.techvisiondz.com.core.util.SocialLinks
-import chatty.techvisiondz.com.core.util.str
-import chatty.techvisiondz.com.core.util.strOrNull
+import chatty.techvisiondz.com.core.util.*
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
@@ -2492,6 +2488,101 @@ class ChattyRepository {
     suspend fun unfollowPage(pageId: String, userId: String) {
         rpc("unfollow_page", buildJsonObject { put("p_page_id", pageId) })
     }
+
+    // ---------------------------------------------------------------------
+    // Hashtags Overview & Results
+    // ---------------------------------------------------------------------
+    suspend fun fetchHashtagOverview(tag: String): HashtagOverview {
+        val normalized = tag.trim().removePrefix("#").lowercase()
+        val jsonStr = rpc("get_hashtag_overview", buildJsonObject { put("p_hashtag", normalized) })
+        val obj = parseJsonObject(jsonStr)
+        return HashtagOverview(
+            tag = obj.strOrNull("tag") ?: normalized,
+            postCount = obj.long("post_count"),
+            shortCount = obj.long("short_count"),
+            totalCount = obj.long("total_count"),
+            weeklyCount = obj.long("weekly_count"),
+            trendingScore = obj.double("trending_score"),
+            rank = obj.longOrNull("rank"),
+        )
+    }
+
+    suspend fun fetchHashtagPosts(viewerId: String?, tag: String, limit: Int = 30): List<Post> {
+        val normalized = tag.trim().removePrefix("#").lowercase()
+        val rows = parseJsonArray(
+            rpc("get_hashtag_posts", buildJsonObject {
+                put("p_hashtag", normalized)
+                put("p_limit", limit)
+                put("p_offset", 0)
+            })
+        )
+        return hydratePosts(rows, viewerId, true)
+    }
+
+    // ---------------------------------------------------------------------
+    // Presence Session & Status
+    // ---------------------------------------------------------------------
+    suspend fun presenceHeartbeat(sessionId: String, platform: String = "android"): String =
+        rpc("presence_heartbeat", buildJsonObject {
+            put("p_session_id", sessionId)
+            put("p_platform", platform)
+        })
+
+    suspend fun presenceEnd(sessionId: String) {
+        runCatching {
+            rpc("presence_end", buildJsonObject { put("p_session_id", sessionId) })
+        }
+    }
+
+    suspend fun getUserPresenceStatus(userId: String): UserPresenceStatus {
+        val jsonStr = rpc("get_user_presence_status", buildJsonObject { put("p_user_id", userId) })
+        val obj = parseJsonObject(jsonStr)
+        return UserPresenceStatus(
+            userId = obj.str("user_id"),
+            online = obj.bool("online"),
+            lastSeenAt = obj.strOrNull("last_seen_at"),
+            onlineVisible = obj.bool("online_visible"),
+            lastSeenVisible = obj.bool("last_seen_visible"),
+        )
+    }
+
+    // ---------------------------------------------------------------------
+    // Verification Workflows (Request Info & Respond Info)
+    // ---------------------------------------------------------------------
+    suspend fun requestVerificationInfo(requestId: String, message: String): Boolean {
+        rpc("request_verification_info", buildJsonObject {
+            put("p_request_id", requestId)
+            put("p_message", message)
+        })
+        return true
+    }
+
+    suspend fun respondVerificationRequest(requestId: String, response: String): Boolean {
+        rpc("respond_verification_request", buildJsonObject {
+            put("p_request_id", requestId)
+            put("p_response", response)
+        })
+        return true
+    }
+
+    suspend fun getVerificationRequestEvents(requestId: String): List<VerificationEvent> {
+        val rows = parseJsonArray(
+            rpc("get_verification_request_events", buildJsonObject { put("p_request_id", requestId) })
+        )
+        return rows.map { row ->
+            VerificationEvent(
+                id = row.str("id"),
+                requestId = row.str("request_id"),
+                actorId = row.strOrNull("actor_id"),
+                actorUsername = row.strOrNull("actor_username"),
+                eventType = row.str("event_type"),
+                message = row.strOrNull("message"),
+                createdAt = row.str("created_at"),
+            )
+        }
+    }
+
+
 
 
     private fun JsonObject.toPageSummary(): PageSummary =

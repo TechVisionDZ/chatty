@@ -18,6 +18,8 @@ export interface UserPreferences {
   readonly in_app_notifications: boolean;
   readonly allow_mentions: 'everyone' | 'followers' | 'nobody';
   readonly allow_messages: 'everyone' | 'followers' | 'friends' | 'nobody';
+  readonly presence_visibility?: 'everyone' | 'followers' | 'friends' | 'nobody';
+  readonly last_seen_visibility?: 'everyone' | 'followers' | 'friends' | 'nobody';
   readonly show_activity_status: boolean;
   readonly cookie_analytics: boolean;
   readonly updated_at: string;
@@ -31,7 +33,9 @@ export const DEFAULT_PREFERENCES = (userId: string): UserPreferences => ({
   in_app_notifications: true,
   allow_mentions: 'everyone',
   allow_messages: 'everyone',
-  show_activity_status: false,
+  presence_visibility: 'everyone',
+  last_seen_visibility: 'everyone',
+  show_activity_status: true,
   cookie_analytics: false,
   updated_at: new Date(0).toISOString(),
 });
@@ -58,6 +62,8 @@ export type PreferencesPatch = Partial<
     | 'in_app_notifications'
     | 'allow_mentions'
     | 'allow_messages'
+    | 'presence_visibility'
+    | 'last_seen_visibility'
     | 'show_activity_status'
     | 'cookie_analytics'
   >
@@ -80,6 +86,8 @@ export async function savePreferences(
         in_app_notifications: base.in_app_notifications,
         allow_mentions: base.allow_mentions,
         allow_messages: base.allow_messages,
+        presence_visibility: base.presence_visibility ?? 'everyone',
+        last_seen_visibility: base.last_seen_visibility ?? 'everyone',
         show_activity_status: base.show_activity_status,
         cookie_analytics: base.cookie_analytics,
         ...patch,
@@ -194,4 +202,31 @@ export async function reactivateMyAccount(): Promise<void> {
 export async function deleteMyAccount(): Promise<void> {
   const { error } = await supabase.rpc('delete_my_account');
   throwIfError(error);
+}
+
+export interface UserPresenceStatus {
+  readonly user_id: string;
+  readonly online: boolean;
+  readonly last_seen_at: string | null;
+  readonly online_visible: boolean;
+  readonly last_seen_visible: boolean;
+}
+
+export async function presenceHeartbeat(sessionId: string, platform = 'web'): Promise<void> {
+  const { error } = await supabase.rpc('presence_heartbeat', {
+    p_session_id: sessionId,
+    p_platform: platform,
+  });
+  throwIfError(error);
+}
+
+export async function presenceEnd(sessionId: string): Promise<void> {
+  const { error } = await supabase.rpc('presence_end', { p_session_id: sessionId });
+  throwIfError(error);
+}
+
+export async function getUserPresenceStatus(userId: string): Promise<UserPresenceStatus> {
+  const { data, error } = await supabase.rpc('get_user_presence_status', { p_user_id: userId });
+  throwIfError(error);
+  return data as unknown as UserPresenceStatus;
 }

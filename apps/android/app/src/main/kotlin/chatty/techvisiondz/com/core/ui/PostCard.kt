@@ -41,6 +41,7 @@ data class PostActions(
     val onDelete: ((Post) -> Unit)? = null,
     val onFeedback: ((Post, String) -> Unit)? = null,
     val onShareToChat: ((Post) -> Unit)? = null,
+    val onHashtagClick: ((String) -> Unit)? = null,
 )
 
 @Composable
@@ -133,11 +134,21 @@ fun PostCard(
             }
 
             val displayed = if (post.visibility == "community" && post.content.isBlank()) post else post
-            Text(
-                text = displayed.content,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.clickable { actions.onOpen(displayed) },
-            )
+            if (actions.onHashtagClick != null) {
+                HashtagText(
+                    text = displayed.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    onHashtagClick = actions.onHashtagClick!!,
+                    modifier = Modifier.clickable { actions.onOpen(displayed) }
+                )
+            } else {
+                Text(
+                    text = displayed.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.clickable { actions.onOpen(displayed) },
+                )
+            }
 
             post.location?.let {
                 Text("Location: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

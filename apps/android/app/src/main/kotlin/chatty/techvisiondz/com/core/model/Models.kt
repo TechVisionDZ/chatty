@@ -490,3 +490,32 @@ data class FriendRequestRow(
     val avatarUrl: String?,
     val createdAt: String,
 )
+
+data class HashtagOverview(
+    val tag: String,
+    val postCount: Long,
+    val shortCount: Long,
+    val totalCount: Long,
+    val weeklyCount: Long,
+    val trendingScore: Double,
+    val rank: Long?,
+)
+
+data class UserPresenceStatus(
+    val userId: String,
+    val online: Boolean,
+    val lastSeenAt: String?,
+    val onlineVisible: Boolean,
+    val lastSeenVisible: Boolean,
+)
+
+data class VerificationEvent(
+    val id: String,
+    val requestId: String,
+    val actorId: String?,
+    val actorUsername: String?,
+    val eventType: String,
+    val message: String?,
+    val createdAt: String,
+)
+

@@ -304,3 +304,175 @@ export async function adminListModerationActions(limit = 100): Promise<Moderatio
   throwIfError(error);
   return (data ?? []) as unknown as ModerationActionRow[];
 }
+
+export async function adminIssueWarning(
+  userId: string,
+  reason: string,
+  note: string | null,
+): Promise<string> {
+  const { data, error } = await supabase.rpc('admin_issue_warning', {
+    p_user_id: userId,
+    p_reason: reason,
+    p_note: note,
+  });
+  throwIfError(error);
+  return data as string;
+}
+
+export async function adminListUserWarnings(
+  userId: string | null,
+): Promise<readonly Record<string, unknown>[]> {
+  const { data, error } = await supabase.rpc('admin_list_user_warnings', {
+    p_user_id: userId,
+  });
+  throwIfError(error);
+  return (data ?? []) as unknown as Record<string, unknown>[];
+}
+
+export async function adminApplyRestriction(
+  userId: string,
+  types: string[],
+  durationHours: number,
+  reason: string,
+): Promise<string> {
+  const { data, error } = await supabase.rpc('admin_apply_restriction', {
+    p_user_id: userId,
+    p_types: types,
+    p_duration_hours: durationHours,
+    p_reason: reason,
+  });
+  throwIfError(error);
+  return data as string;
+}
+
+export async function adminRevokeRestriction(restrictionId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_revoke_restriction', {
+    p_restriction_id: restrictionId,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function adminListUserRestrictions(
+  userId: string | null,
+): Promise<readonly Record<string, unknown>[]> {
+  const { data, error } = await supabase.rpc('admin_list_user_restrictions', {
+    p_user_id: userId,
+  });
+  throwIfError(error);
+  return (data ?? []) as unknown as Record<string, unknown>[];
+}
+
+export async function adminBanUser(
+  userId: string,
+  reason: string,
+  note: string | null,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_ban_user', {
+    p_user_id: userId,
+    p_reason: reason,
+    p_note: note,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function adminUnbanUser(userId: string, note: string | null): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_unban_user', {
+    p_user_id: userId,
+    p_note: note,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function adminDeleteUser(userId: string, confirmation: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_delete_user', {
+    p_user_id: userId,
+    p_confirmation: confirmation,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function requestVerificationInfo(
+  requestId: string,
+  message: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('request_verification_info', {
+    p_request_id: requestId,
+    p_message: message,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function respondVerificationRequest(
+  requestId: string,
+  response: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('respond_verification_request', {
+    p_request_id: requestId,
+    p_response: response,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function getVerificationRequestEvents(
+  requestId: string,
+): Promise<readonly Record<string, unknown>[]> {
+  const { data, error } = await supabase.rpc('get_verification_request_events', {
+    p_request_id: requestId,
+  });
+  throwIfError(error);
+  return (data ?? []) as unknown as Record<string, unknown>[];
+}
+
+export async function adminListContent(
+  targetType: string | null,
+  query: string | null,
+  includeHidden = true,
+  limit = 100,
+): Promise<readonly Record<string, unknown>[]> {
+  const { data, error } = await supabase.rpc('admin_list_content', {
+    p_target_type: targetType,
+    p_query: query,
+    p_include_hidden: includeHidden,
+    p_limit: limit,
+  });
+  throwIfError(error);
+  return (data ?? []) as unknown as Record<string, unknown>[];
+}
+
+export async function adminEditContent(
+  targetType: string,
+  targetId: string,
+  payload: Record<string, unknown>,
+  reason: string | null,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_edit_content', {
+    p_target_type: targetType,
+    p_target_id: targetId,
+    p_payload: payload,
+    p_reason: reason,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+export async function adminDeleteContent(
+  targetType: string,
+  targetId: string,
+  confirmation: string,
+  reason: string | null,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_delete_content', {
+    p_target_type: targetType,
+    p_target_id: targetId,
+    p_confirmation: confirmation,
+    p_reason: reason,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}

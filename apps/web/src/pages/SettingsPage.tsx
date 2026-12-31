@@ -396,6 +396,44 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               <option value="nobody">Nobody</option>
             </select>
           </label>
+          <label className="block">
+            <span className={labelClass}>Who can see when I am online</span>
+            <select
+              value={prefs.presence_visibility ?? 'everyone'}
+              onChange={(event) =>
+                void patch({
+                  presence_visibility: event.target.value as NonNullable<
+                    UserPreferences['presence_visibility']
+                  >,
+                })
+              }
+              className={inputClass}
+            >
+              <option value="everyone">Everyone</option>
+              <option value="followers">Followers</option>
+              <option value="friends">Friends Only</option>
+              <option value="nobody">Nobody</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className={labelClass}>Who can see my last active time</span>
+            <select
+              value={prefs.last_seen_visibility ?? 'everyone'}
+              onChange={(event) =>
+                void patch({
+                  last_seen_visibility: event.target.value as NonNullable<
+                    UserPreferences['last_seen_visibility']
+                  >,
+                })
+              }
+              className={inputClass}
+            >
+              <option value="everyone">Everyone</option>
+              <option value="followers">Followers</option>
+              <option value="friends">Friends Only</option>
+              <option value="nobody">Nobody</option>
+            </select>
+          </label>
         </div>
         <button
           type="button"

@@ -441,6 +441,49 @@ export async function searchPosts(
   return hydratePosts((data ?? []) as unknown as PostRow[], viewerId);
 }
 
+export interface HashtagOverview {
+  readonly tag: string;
+  readonly post_count: number;
+  readonly short_count: number;
+  readonly total_count: number;
+  readonly weekly_count: number;
+  readonly trending_score: number;
+  readonly rank: number | null;
+}
+
+export async function fetchHashtagOverview(tag: string): Promise<HashtagOverview> {
+  const normalized = tag.replace(/^#+/, '').trim().toLowerCase();
+  const { data, error } = await supabase.rpc('get_hashtag_overview', {
+    p_hashtag: normalized,
+  });
+  throwIfError(error);
+  const row = (data ?? {}) as unknown as Partial<HashtagOverview>;
+  return {
+    tag: row.tag ?? normalized,
+    post_count: Number(row.post_count ?? 0),
+    short_count: Number(row.short_count ?? 0),
+    total_count: Number(row.total_count ?? 0),
+    weekly_count: Number(row.weekly_count ?? 0),
+    trending_score: Number(row.trending_score ?? 0),
+    rank: row.rank == null ? null : Number(row.rank),
+  };
+}
+
+export async function fetchHashtagPosts(
+  viewerId: string,
+  tag: string,
+  limit = 30,
+): Promise<Post[]> {
+  const normalized = tag.replace(/^#+/, '').trim().toLowerCase();
+  const { data, error } = await supabase.rpc('get_hashtag_posts', {
+    p_hashtag: normalized,
+    p_limit: limit,
+    p_offset: 0,
+  });
+  throwIfError(error);
+  return hydratePosts((data ?? []) as unknown as PostRow[], viewerId);
+}
+
 export async function fetchTrendingHashtags(limit = 10): Promise<TrendingTag[]> {
   const { data, error } = await supabase.rpc('trending_hashtags', {
     p_limit: limit,

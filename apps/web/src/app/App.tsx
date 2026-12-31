@@ -6,7 +6,12 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
 import { AuthScreen } from '@/features/auth';
 import { fetchMyRoles } from '@/features/profile/api';
-import { fetchPreferences, touchActivity } from '@/features/settings/api';
+import {
+  fetchPreferences,
+  presenceEnd,
+  presenceHeartbeat,
+  touchActivity,
+} from '@/features/settings/api';
 import { logger } from '@/lib/logger';
 import { useHashLocation } from '@/lib/router';
 import { supabase } from '@/lib/supabase';
@@ -18,6 +23,7 @@ import { CommunityDetailPage } from '@/pages/CommunityDetailPage';
 import { ExplorePage } from '@/pages/ExplorePage';
 import { FeedPage } from '@/pages/FeedPage';
 import { FriendsPage } from '@/pages/FriendsPage';
+import { HashtagPage } from '@/pages/HashtagPage';
 import { JobsPage } from '@/pages/JobsPage';
 import { LegalPage } from '@/pages/LegalPage';
 import { MarketplacePage } from '@/pages/MarketplacePage';
@@ -59,6 +65,26 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     };
   }, [userId]);
 
+  useEffect(() => {
+    const sessionId = `web_${userId.slice(0, 8)}_${Math.random().toString(36).substring(2, 9)}`;
+    const sendHeartbeat = () => {
+      presenceHeartbeat(sessionId, 'web').catch(() => undefined);
+    };
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 45000);
+
+    const handleUnload = () => {
+      presenceEnd(sessionId).catch(() => undefined);
+    };
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('beforeunload', handleUnload);
+      presenceEnd(sessionId).catch(() => undefined);
+    };
+  }, [userId]);
+
   const handleSignOut = () => {
     void supabase.auth.signOut().catch((cause: unknown) => {
       logger.error('Sign out failed', {
@@ -97,6 +123,8 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
         hashtag={location.query.get('tag')}
       />
     );
+  } else if (first === 'hashtag' && second) {
+    page = <HashtagPage key={second} currentUserId={userId} tag={decodeURIComponent(second)} />;
   } else if (first === 'marketplace') {
     page = <MarketplacePage currentUserId={userId} listingId={second} />;
   } else if (first === 'jobs') {

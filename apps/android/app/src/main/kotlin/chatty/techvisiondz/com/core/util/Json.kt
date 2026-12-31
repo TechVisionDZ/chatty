@@ -29,6 +29,21 @@ fun JsonObject.int(key: String): Int {
     return element.intOrNull ?: element.contentOrNull?.toDoubleOrNull()?.toInt() ?: 0
 }
 
+fun JsonObject.long(key: String): Long {
+    val element = this[key] as? JsonPrimitive ?: return 0L
+    return element.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+}
+
+fun JsonObject.longOrNull(key: String): Long? {
+    val element = this[key] as? JsonPrimitive ?: return null
+    return element.contentOrNull?.toDoubleOrNull()?.toLong()
+}
+
+fun JsonObject.double(key: String): Double {
+    val element = this[key] as? JsonPrimitive ?: return 0.0
+    return element.contentOrNull?.toDoubleOrNull() ?: 0.0
+}
+
 fun JsonObject.bool(key: String): Boolean =
     (this[key] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() } ?: false
 
@@ -44,6 +59,11 @@ fun parseJsonArray(payload: String): List<JsonObject> {
         is JsonObject -> listOf(element)
         else -> emptyList()
     }
+}
+
+fun parseJsonObject(payload: String): JsonObject {
+    val element = runCatching { ChattyJson.parseToJsonElement(payload) }.getOrNull() ?: return JsonObject(emptyMap())
+    return (element as? JsonObject) ?: JsonObject(emptyMap())
 }
 
 fun parseScalarString(payload: String): String? {

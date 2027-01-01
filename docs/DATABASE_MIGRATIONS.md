@@ -51,18 +51,25 @@ supports versions `13`–`30` with dependency checks; deploy pending migrations 
 read-only `verify_<suffix>.sql` check before history is recorded. Never apply SQL manually to
 production and never modify an already applied migration.
 
-## Applying remotely (owner action, not performed)
+## Remote status and deployment
 
-Remote application requires Supabase project access, a database password/connection, and either the
-Supabase CLI/Dashboard SQL editor or a migration runner. This session had no `supabase` CLI, no
-database password, stopped Docker, and no authenticated `gh`. Recommended owner steps:
+Remote history verified by the deployment workflow on 2027-01-01 before this deployment:
 
-1. Review all migrations `01`–`12`.
-2. Apply them in order to project `eipzeawewoyxtkrxexps` using the Supabase CLI link/push with the
-   owner's database password stored in a secure local/CI secret, or paste them in order in the
-   Dashboard SQL editor.
-3. Expose the `chatty` schema in **Project Settings → API → Exposed schemas**.
-4. Verify with queries using the publishable key and an authenticated test user.
-5. Run the SQL suite against a disposable Supabase branch or local stack before promoting.
+- Applied: `01`–`12`, `14`–`22`.
+- Pending: optional `13`, and `23`–`30`.
+- Deployment run on `main`: `.github/workflows/deploy-supabase-migrations.yml` with
+  `migration_range = 23-30` and confirmation `DEPLOY eipzeawewoyxtkrxexps`.
+- The workflow reads remote history first, refuses already-applied versions, executes each
+  migration in a transaction, runs the matching read-only `verify_<suffix>.sql`, then records
+  history. It fails before history recording if SQL or verification fails.
+- After deployment, confirm the run summary and read-only validation, then reload the PostgREST
+  schema cache if the API does not show new objects immediately.
 
-Do not modify an applied migration; create a new numbered migration for follow-up changes.
+Additional owner configuration outside SQL migrations:
+
+1. Keep `chatty` in **Project Settings → API → Exposed schemas**.
+2. Add the Web origin(s) plus `chatty://auth-callback/confirm` and `chatty://auth-callback/recovery`
+   to the Supabase Auth redirect allow-list.
+3. Configure SMTP so confirmation and recovery emails are delivered.
+
+Never modify an applied migration; create a new numbered migration for follow-up changes.

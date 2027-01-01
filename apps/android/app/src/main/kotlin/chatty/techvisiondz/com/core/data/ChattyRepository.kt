@@ -26,9 +26,12 @@ import chatty.techvisiondz.com.core.model.MessageReaction
 import chatty.techvisiondz.com.core.model.ModerationReport
 import chatty.techvisiondz.com.core.model.NotificationItem
 import chatty.techvisiondz.com.core.model.PollOption
+import chatty.techvisiondz.com.core.model.PageMember
 import chatty.techvisiondz.com.core.model.PageSummary
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.PostMedia
+import chatty.techvisiondz.com.core.model.PostReactionSummary
+import chatty.techvisiondz.com.core.model.RevealedAuthor
 import chatty.techvisiondz.com.core.model.ProfileDetail
 import chatty.techvisiondz.com.core.model.RecommendedAccount
 import chatty.techvisiondz.com.core.model.RecommendedGroup
@@ -588,6 +591,14 @@ class ChattyRepository {
             order("position", Order.ASCENDING)
         }.groupBy { it.str("post_id") }
 
+        val reactionRowsByPost = if (allIds.isNotEmpty()) {
+            select("post_reactions") {
+                filter { isIn("post_id", allIds.toList()) }
+            }.groupBy { it.str("post_id") }
+        } else {
+            emptyMap()
+        }
+
         val liked = mutableSetOf<String>()
         val bookmarked = mutableSetOf<String>()
         val voted = mutableMapOf<String, String>()
@@ -667,6 +678,15 @@ class ChattyRepository {
                 votedOptionId = voted[id],
                 repost = row.strOrNull("repost_of")?.let { nestedById[it] },
                 quoted = row.strOrNull("quoted_post_id")?.let { nestedById[it] },
+                reactions = reactionRowsByPost[id].orEmpty()
+                    .map { it.strOrNull("reaction_type").orEmpty() }
+                    .filter { it.isNotBlank() }
+                    .groupingBy { it }
+                    .eachCount()
+                    .map { (type, count) -> PostReactionSummary(type, count) },
+                myReaction = reactionRowsByPost[id].orEmpty()
+                    .firstOrNull { viewerId != null && it.strOrNull("user_id") == viewerId }
+                    ?.strOrNull("reaction_type"),
             )
         }
 
@@ -776,6 +796,42 @@ class ChattyRepository {
 
     suspend fun repost(postId: String) {
         createPost(content = "", repostOf = postId)
+        // Match the Web client: a repost also records a feed share.
+        runCatching { recordPostShare(postId, "feed", null) }
+    }
+
+    suspend fun setPostReaction(postId: String, reaction: String?) {
+        rpc(
+            "set_post_reaction",
+            buildJsonObject {
+                put("p_post_id", postId)
+                if (reaction == null) put("p_reaction_type", null as String?)
+                else put("p_reaction_type", reaction)
+            },
+        )
+    }
+
+    suspend fun recordPostShare(postId: String, targetType: String, targetId: String?) {
+        rpc(
+            "share_post",
+            buildJsonObject {
+                put("p_post_id", postId)
+                put("p_target_type", targetType)
+                if (targetId == null) put("p_target_id", null as String?)
+                else put("p_target_id", targetId)
+            },
+        )
+    }
+
+    suspend fun revealAnonymousAuthor(postId: String): RevealedAuthor? {
+        val row = rpcArray("reveal_anonymous_author", buildJsonObject { put("p_post_id", postId) })
+            .firstOrNull() ?: return null
+        return RevealedAuthor(
+            authorId = row.strOrNull("author_id") ?: row.strOrNull("id") ?: return null,
+            username = row.strOrNull("username") ?: "unknown",
+            displayName = row.strOrNull("display_name") ?: "Unavailable account",
+            avatarUrl = row.strOrNull("avatar_url"),
+        )
     }
 
     suspend fun unrepost(originalPostId: String, userId: String) {
@@ -1114,6 +1170,7 @@ class ChattyRepository {
                     username = profile?.username ?: "unknown",
                     displayName = profile?.displayName ?: "Unavailable account",
                     avatarUrl = profile?.avatarUrl,
+                    role = row.strOrNull("role") ?: "member",
                 )
             }
             val other = memberRows.map { it.str("user_id") }.firstOrNull { it != userId }?.let { profiles[it] }
@@ -1274,6 +1331,28 @@ class ChattyRepository {
 
     suspend fun leaveConversation(conversationId: String) {
         rpc("leave_conversation", buildJsonObject { put("p_conversation_id", conversationId) })
+    }
+
+    suspend fun addConversationMembers(conversationId: String, userIds: List<String>): Int {
+        val json = rpc(
+            "add_conversation_members",
+            buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_user_ids", JsonArray(userIds.map { JsonPrimitive(it) }))
+            },
+        )
+        return json.trim().trim('"').toIntOrNull() ?: 0
+    }
+
+    suspend fun setConversationMemberRole(conversationId: String, userId: String, role: String) {
+        rpc(
+            "set_conversation_member_role",
+            buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_user_id", userId)
+                put("p_role", role)
+            },
+        )
     }
 
     suspend fun setConversationMuted(conversationId: String, userId: String, muted: Boolean) {
@@ -2516,6 +2595,48 @@ class ChattyRepository {
 
     suspend fun unfollowPage(pageId: String, userId: String) {
         rpc("unfollow_page", buildJsonObject { put("p_page_id", pageId) })
+    }
+
+    suspend fun deletePage(pageId: String) {
+        rpc("delete_page", buildJsonObject { put("p_page_id", pageId) })
+    }
+
+    suspend fun fetchPageMembers(pageId: String): List<PageMember> {
+        val rows = rpcArray("get_page_members", buildJsonObject { put("p_page_id", pageId) })
+        if (rows.isEmpty()) return emptyList()
+        val profiles = fetchAuthorMap(rows.map { it.str("user_id") }.toSet())
+        return rows.map { row ->
+            val userId = row.str("user_id")
+            val profile = profiles[userId]
+            PageMember(
+                userId = userId,
+                username = row.strOrNull("username") ?: profile?.username ?: "unknown",
+                displayName = row.strOrNull("display_name") ?: profile?.displayName ?: "Unavailable account",
+                avatarUrl = row.strOrNull("avatar_url") ?: profile?.avatarUrl,
+                role = row.strOrNull("role") ?: "follower",
+            )
+        }
+    }
+
+    suspend fun setPageMemberRole(pageId: String, userId: String, role: String) {
+        rpc(
+            "set_page_member_role",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_user_id", userId)
+                put("p_role", role)
+            },
+        )
+    }
+
+    suspend fun removePageMember(pageId: String, userId: String) {
+        rpc(
+            "remove_page_member",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_user_id", userId)
+            },
+        )
     }
 
     // ---------------------------------------------------------------------

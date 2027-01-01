@@ -1,6 +1,8 @@
 package chatty.techvisiondz.com.feature.auth.data
 
 import chatty.techvisiondz.com.core.network.SupabaseClientInstance
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthDeepLink
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthDeepLinks
 import chatty.techvisiondz.com.feature.auth.domain.model.AuthUser
 import chatty.techvisiondz.com.feature.auth.domain.repository.AuthRepository
 import io.github.jan.supabase.auth.auth
@@ -95,7 +97,7 @@ class SupabaseAuthRepository : AuthRepository {
         country: String,
     ): Result<Unit> {
         return runCatching {
-            authClient.signUpWith(Email) {
+            authClient.signUpWith(Email, redirectUrl = AuthDeepLinks.EMAIL_CONFIRM) {
                 this.email = email
                 this.password = password
                 this.data = buildJsonObject {
@@ -114,8 +116,31 @@ class SupabaseAuthRepository : AuthRepository {
 
     override suspend fun resetPassword(email: String): Result<Unit> {
         return runCatching {
-            authClient.resetPasswordForEmail(email)
+            authClient.resetPasswordForEmail(email, redirectUrl = AuthDeepLinks.PASSWORD_RECOVERY)
         }
+    }
+
+    /**
+     * Completes an email confirmation or password recovery link.
+     * PKCE links carry `code`; implicit links carry access and refresh tokens.
+     */
+    override suspend fun completeAuthLink(link: AuthDeepLink): Result<Unit> = runCatching {
+        if (!link.error.isNullOrBlank()) {
+            throw IllegalStateException(link.errorDescription ?: link.error)
+        }
+        when {
+            !link.code.isNullOrBlank() -> authClient.exchangeCodeForSession(link.code)
+            !link.accessToken.isNullOrBlank() && !link.refreshToken.isNullOrBlank() ->
+                authClient.importAuthToken(
+                    accessToken = link.accessToken,
+                    refreshToken = link.refreshToken,
+                    retrieveUser = true,
+                    autoRefresh = true,
+                )
+            else -> throw IllegalStateException("This link does not contain a sign-in code.")
+        }
+        updateCurrentUserFromSession()
+        _currentUser.value ?: throw IllegalStateException("Could not load the user for this link.")
     }
 
     override suspend fun updatePassword(newPassword: String): Result<Unit> {

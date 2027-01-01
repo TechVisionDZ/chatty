@@ -214,11 +214,7 @@ test('planner verifies all local migration versions exist', () => {
 test('planner accepts 23-30 only when 22 is recorded remotely', (t) => {
   const dir = makeTempDir();
   withEnv(t, dir);
-  const before22 = writeStatus(
-    dir,
-    'before22.json',
-    statusPayload(ALL_VERSIONS.slice(0, 21)),
-  );
+  const before22 = writeStatus(dir, 'before22.json', statusPayload(ALL_VERSIONS.slice(0, 21)));
   let result = runScript('deployment-plan.mjs', [
     'plan',
     before22,

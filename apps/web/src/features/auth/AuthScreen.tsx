@@ -359,14 +359,18 @@ export const AuthScreen: React.FC = () => {
               </span>
               <span>{REGISTRATION_STEPS[step]}</span>
             </div>
-            <div className="flex gap-1" role="progressbar" aria-valuemin={1} aria-valuemax={5} aria-valuenow={step + 1}>
+            <div
+              className="flex gap-1"
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={5}
+              aria-valuenow={step + 1}
+            >
               {REGISTRATION_STEPS.map((label, index) => (
                 <span
                   key={label}
                   className={`h-1.5 flex-1 rounded-full ${
-                    index <= step
-                      ? 'bg-electric-blue-500'
-                      : 'bg-slate-200 dark:bg-slate-700'
+                    index <= step ? 'bg-electric-blue-500' : 'bg-slate-200 dark:bg-slate-700'
                   }`}
                 />
               ))}
@@ -375,13 +379,19 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {error && (
-          <div role="alert" className="mb-4 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400"
+          >
             {error}
           </div>
         )}
 
         {message && (
-          <div role="status" className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400">
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400"
+          >
             {message}
           </div>
         )}
@@ -433,7 +443,12 @@ export const AuthScreen: React.FC = () => {
           {isRegister ? (
             <div className="flex gap-2">
               {step > 0 && (
-                <button type="button" onClick={goBack} disabled={loading} className={`${btnSecondary} flex-1 justify-center`}>
+                <button
+                  type="button"
+                  onClick={goBack}
+                  disabled={loading}
+                  className={`${btnSecondary} flex-1 justify-center`}
+                >
                   Back
                 </button>
               )}
@@ -442,11 +457,7 @@ export const AuthScreen: React.FC = () => {
                 disabled={loading}
                 className={`${btnPrimary} flex-1 justify-center disabled:opacity-50`}
               >
-                {loading
-                  ? 'Creating account…'
-                  : isReview
-                    ? 'Create account'
-                    : 'Next'}
+                {loading ? 'Creating account…' : isReview ? 'Create account' : 'Next'}
               </button>
             </div>
           ) : (
@@ -455,11 +466,7 @@ export const AuthScreen: React.FC = () => {
               disabled={loading}
               className={`${btnPrimary} w-full justify-center py-3 disabled:opacity-50`}
             >
-              {loading
-                ? 'Processing…'
-                : mode === 'login'
-                  ? 'Sign in'
-                  : 'Send reset instructions'}
+              {loading ? 'Processing…' : mode === 'login' ? 'Sign in' : 'Send reset instructions'}
             </button>
           )}
         </form>

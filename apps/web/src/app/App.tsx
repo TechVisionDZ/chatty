@@ -118,7 +118,6 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     }
   };
 
-
   const segments = location.segments;
   const first = segments[0] ?? 'feed';
   const second = segments[1] ?? null;
@@ -224,7 +223,10 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
             account.
           </p>
           {signOutError && (
-            <p role="alert" className="rounded-lg bg-red-500/10 p-2 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="rounded-lg bg-red-500/10 p-2 text-sm text-red-600 dark:text-red-400"
+            >
               {signOutError}
             </p>
           )}

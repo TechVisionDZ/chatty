@@ -9,6 +9,11 @@ module using MVVM/Clean Architecture folders. It provides:
   app shows setup instructions instead of crashing.
 - Authentication via Supabase Auth email/password: sign in, register (username + display name
   metadata), password recovery email, session restore, sign-out.
+- Native auth deep links with the PKCE flow: `chatty://auth-callback/confirm` (email
+  confirmation) and `chatty://auth-callback/recovery` (password recovery). `MainActivity`
+  handles cold-start and warm links. Recovery links open the new-password screen. Confirmation
+  links keep an existing signed-in session. Add both `chatty://` URLs to the Supabase Auth
+  redirect allow-list. The Web redirect configuration is not changed.
 - Custom screen stack with a bottom navigation bar (Home, Explore, Post, Chats, Groups, Me) and
   back handling. Notifications, settings, post detail, profiles, community detail, and chats are
   pushed as detail screens.
@@ -49,9 +54,10 @@ run, but `MainActivity` no longer routes to it.
 
 ## Not yet implemented on Android
 
-Push notifications require a provider and are not connected. Deep links, background media
-transcoding, and store release signing are not configured. Android applies the saved theme
-preference only as stored data; the UI follows the system dark theme.
+Push notifications require a provider and are not connected. App Links for a future HTTPS domain,
+background media transcoding, and store release signing are not configured. Auth deep links use
+the custom `chatty://` scheme. Android applies the saved theme preference only as stored data;
+the UI follows the system dark theme.
 
 ## Toolchain
 

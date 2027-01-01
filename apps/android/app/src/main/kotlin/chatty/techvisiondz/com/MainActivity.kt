@@ -1,5 +1,7 @@
 package chatty.techvisiondz.com
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -38,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ import chatty.techvisiondz.com.core.network.SupabaseClientInstance
 import chatty.techvisiondz.com.core.ui.LocalChattyOpenMenu
 import chatty.techvisiondz.com.feature.auth.presentation.AuthRoute
 import chatty.techvisiondz.com.feature.auth.presentation.AuthViewModel
+import chatty.techvisiondz.com.feature.auth.presentation.RecoveryPasswordRoute
 import chatty.techvisiondz.com.feature.communities.presentation.CommunitiesRoute
 import chatty.techvisiondz.com.feature.communities.presentation.CommunityDetailRoute
 import chatty.techvisiondz.com.feature.compose.presentation.ComposeRoute
@@ -86,30 +90,63 @@ import chatty.techvisiondz.com.feature.shorts.presentation.ShortsRoute
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val incomingAuthLink = mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleAuthIntent(intent)
         setContent {
             GlobalSocialNetworkTheme {
-                ChattyApp()
+                ChattyApp(
+                    authLink = incomingAuthLink.value,
+                    onAuthLinkConsumed = { incomingAuthLink.value = null },
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAuthIntent(intent)
+    }
+
+    private fun handleAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme.equals("chatty", ignoreCase = true) &&
+            data.host.equals("auth-callback", ignoreCase = true)
+        ) {
+            incomingAuthLink.value = data
         }
     }
 }
 
-/** Chooses between setup instructions, authentication, and the signed-in application shell. */
+/** Chooses between setup instructions, authentication, recovery, and the signed-in shell. */
 @Composable
-fun ChattyApp(authViewModel: AuthViewModel = viewModel()) {
+fun ChattyApp(
+    authViewModel: AuthViewModel = viewModel(),
+    authLink: Uri? = null,
+    onAuthLinkConsumed: () -> Unit = {},
+) {
     if (!SupabaseClientInstance.isConfigured) {
         ConfigurationScreen()
         return
     }
     val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(authLink) {
+        if (authLink != null) {
+            authViewModel.completeAuthLink(authLink.toString())
+            onAuthLinkConsumed()
+        }
+    }
+
     val user = uiState.currentUser
-    if (user == null) {
-        AuthRoute(viewModel = authViewModel)
-    } else {
-        ChattyShell(userId = user.id, onSignOut = authViewModel::logout)
+    when {
+        uiState.passwordRecovery -> RecoveryPasswordRoute(viewModel = authViewModel)
+        user == null -> AuthRoute(viewModel = authViewModel)
+        else -> ChattyShell(userId = user.id, onSignOut = authViewModel::logout)
     }
 }
 
@@ -397,6 +434,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             pageId = current.pageId,
                             viewerId = userId,
                             onBack = { back() },
+                            onDeleted = { selectRoot(ChattyScreen.Pages) },
                             onOpenPost = { navigate(ChattyScreen.PostDetail(it)) },
                             onOpenProfile = { navigate(ChattyScreen.Profile(it)) },
                             onQuote = { navigate(ChattyScreen.Compose(quotedPostId = it)) },

@@ -2,8 +2,10 @@ package chatty.techvisiondz.com.feature.pages.presentation
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import chatty.techvisiondz.com.core.data.ChattyRepository
+import chatty.techvisiondz.com.core.model.PageMember
 import chatty.techvisiondz.com.core.model.PageSummary
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.ui.Avatar
@@ -65,6 +68,7 @@ import kotlinx.serialization.json.put
 data class PageDetailUiState(
     val page: PageSummary? = null,
     val posts: List<Post> = emptyList(),
+    val members: List<PageMember> = emptyList(),
     val role: String? = null,
     val isFollowing: Boolean = false,
     val isLoading: Boolean = true,
@@ -96,14 +100,16 @@ class PageDetailViewModel(
                 val page = repo.fetchPageById(pageId)
                 val role = if (page?.ownerId == viewerId) "owner" else repo.fetchPageRole(pageId, viewerId)
                 val posts = runCatching { repo.fetchPagePosts(viewerId, pageId) }.getOrDefault(emptyList())
-                Triple(page, role, posts)
-            }.onSuccess { (page, role, posts) ->
+                val members = runCatching { repo.fetchPageMembers(pageId) }.getOrDefault(emptyList())
+                PageBundle(page, role, posts, members)
+            }.onSuccess { result ->
                 _uiState.update {
                     it.copy(
-                        page = page,
-                        role = role,
-                        posts = posts,
-                        isFollowing = role == "follower",
+                        page = result.page,
+                        role = result.role,
+                        posts = result.posts,
+                        members = result.members,
+                        isFollowing = result.role == "follower",
                         isLoading = false,
                         error = null,
                     )
@@ -112,6 +118,35 @@ class PageDetailViewModel(
                 _uiState.update { it.copy(isLoading = false, error = cause.userMessage()) }
             }
         }
+    }
+
+    private data class PageBundle(
+        val page: PageSummary?,
+        val role: String?,
+        val posts: List<Post>,
+        val members: List<PageMember>,
+    )
+
+    fun deletePage(onDeleted: () -> Unit) {
+        _uiState.update { it.copy(isBusy = true) }
+        viewModelScope.launch {
+            runCatching { repo.deletePage(pageId) }
+                .onSuccess {
+                    _uiState.update { it.copy(isBusy = false) }
+                    onDeleted()
+                }
+                .onFailure { cause ->
+                    _uiState.update { it.copy(isBusy = false, message = cause.userMessage()) }
+                }
+        }
+    }
+
+    fun setMemberRole(userId: String, role: String) = act {
+        repo.setPageMemberRole(pageId, userId, role)
+    }
+
+    fun removeMember(userId: String) = act {
+        repo.removePageMember(pageId, userId)
     }
 
     private fun act(block: suspend () -> Unit) {
@@ -226,6 +261,7 @@ fun PageDetailRoute(
     pageId: String,
     viewerId: String,
     onBack: (() -> Unit)? = null,
+    onDeleted: () -> Unit = { onBack?.invoke() },
     onOpenPost: (String) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onQuote: (String) -> Unit = {},
@@ -252,6 +288,9 @@ fun PageDetailRoute(
         onRetry = viewModel::load,
         onToggleFollow = viewModel::toggleFollow,
         onUpdatePage = viewModel::updatePage,
+        onDeletePage = { viewModel.deletePage(onDeleted) },
+        onSetMemberRole = viewModel::setMemberRole,
+        onRemoveMember = viewModel::removeMember,
         onPickAvatar = { avatarPicker.launch("image/*") },
         onPickCover = { coverPicker.launch("image/*") },
         onPublish = viewModel::publish,
@@ -275,6 +314,9 @@ fun PageDetailScreen(
     onRetry: () -> Unit,
     onToggleFollow: () -> Unit,
     onUpdatePage: (String, String, String, String, String, String, Boolean) -> Unit,
+    onDeletePage: () -> Unit = {},
+    onSetMemberRole: (String, String) -> Unit = { _, _ -> },
+    onRemoveMember: (String) -> Unit = {},
     onPickAvatar: () -> Unit,
     onPickCover: () -> Unit,
     onPublish: (String, List<Triple<ByteArray, String, String>>) -> Unit,
@@ -291,6 +333,7 @@ fun PageDetailScreen(
     val page = state.page
     val context = LocalContext.current
     var editing by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var composerText by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(listOf<Triple<ByteArray, String, String>>()) }
     var composerError by remember { mutableStateOf<String?>(null) }
@@ -396,6 +439,63 @@ fun PageDetailScreen(
                                 if (state.canManage) {
                                     OutlinedButton(onClick = { editing = true }) { Text("Manage page") }
                                 }
+                                if (page.ownerId == viewerId) {
+                                    OutlinedButton(onClick = { confirmDelete = true }, enabled = !state.isBusy) {
+                                        Text("Delete page")
+                                    }
+                                }
+                            }
+                            if (state.members.isNotEmpty()) {
+                                Text(
+                                    "Members and roles",
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                state.members.forEach { member ->
+                                    val showControls = state.canManage &&
+                                        member.role != "owner" &&
+                                        member.userId != viewerId
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Avatar(member.displayName, member.avatarUrl, size = 32.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                member.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                "@${member.username} · ${member.role}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (showControls) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            listOf("admin", "moderator", "follower").filter { it != member.role }.forEach { role ->
+                                                TextButton(
+                                                    onClick = { onSetMemberRole(member.userId, role) },
+                                                    enabled = !state.isBusy,
+                                                ) { Text("Make $role", maxLines = 1, softWrap = false) }
+                                            }
+                                            TextButton(
+                                                onClick = { onRemoveMember(member.userId) },
+                                                enabled = !state.isBusy,
+                                            ) { Text("Remove", maxLines = 1, softWrap = false) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -500,6 +600,20 @@ fun PageDetailScreen(
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this page permanently?") },
+            text = { Text("The page, its posts and followers will be removed. This cannot be undone.") },
+            confirmButton = {
+                Button(onClick = {
+                    confirmDelete = false
+                    onDeletePage()
+                }) { Text("Delete page") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
     reportPost?.let { post ->

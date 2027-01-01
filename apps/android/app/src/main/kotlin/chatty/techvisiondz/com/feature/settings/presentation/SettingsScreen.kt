@@ -589,9 +589,12 @@ fun SettingsScreen(
                     )
                     Button(
                         onClick = {
+                            val valid = newPassword.length >= 8 && newPassword == confirmNewPassword
                             onChangePassword(newPassword, confirmNewPassword)
-                            newPassword = ""
-                            confirmNewPassword = ""
+                            if (valid) {
+                                newPassword = ""
+                                confirmNewPassword = ""
+                            }
                         },
                         enabled = !state.isBusy && newPassword.isNotEmpty(),
                     ) { Text("Update password") }

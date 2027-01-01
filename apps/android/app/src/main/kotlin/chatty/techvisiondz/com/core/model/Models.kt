@@ -61,6 +61,17 @@ data class Post(
     val quoted: Post? = null,
     val recommendationReason: String? = null,
     val recommendationTopics: List<String> = emptyList(),
+    val reactions: List<PostReactionSummary> = emptyList(),
+    val myReaction: String? = null,
+)
+
+data class PostReactionSummary(val type: String, val count: Int)
+
+data class RevealedAuthor(
+    val authorId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String?,
 )
 
 data class Comment(
@@ -181,6 +192,15 @@ data class Member(
     val username: String,
     val displayName: String,
     val avatarUrl: String?,
+    val role: String = "member",
+)
+
+data class PageMember(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val role: String,
 )
 
 data class CommunityMember(

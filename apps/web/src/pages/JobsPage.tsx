@@ -793,11 +793,7 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
             {detail.employer_id === currentUserId && (
               <div className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(detail)}
-                    className={btnSecondary}
-                  >
+                  <button type="button" onClick={() => openEdit(detail)} className={btnSecondary}>
                     Edit job
                   </button>
                   <select
@@ -972,47 +968,97 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
           <form onSubmit={handleEditSubmit} className="space-y-3">
             <label className="block">
               <span className={labelClass}>Job title</span>
-              <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={150} required className={inputClass} />
+              <input
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                maxLength={150}
+                required
+                className={inputClass}
+              />
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className={labelClass}>Company name</span>
-                <input value={editCompany} onChange={(e) => setEditCompany(e.target.value)} maxLength={150} required className={inputClass} />
+                <input
+                  value={editCompany}
+                  onChange={(e) => setEditCompany(e.target.value)}
+                  maxLength={150}
+                  required
+                  className={inputClass}
+                />
               </label>
               <label className="block">
                 <span className={labelClass}>Category</span>
-                <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)} className={inputClass}>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className={inputClass}
+                >
                   {JOB_CATEGORIES.map((item) => (
-                    <option key={item} value={item}>{item}</option>
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
                   ))}
                 </select>
               </label>
             </div>
             <label className="block">
               <span className={labelClass}>Description</span>
-              <textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={4} required className={inputClass} />
+              <textarea
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                rows={4}
+                required
+                className={inputClass}
+              />
             </label>
             <div className="grid gap-3 sm:grid-cols-4">
               <label className="block">
                 <span className={labelClass}>Salary min</span>
-                <input type="number" min="0" step="0.01" value={editSalaryMin} onChange={(e) => setEditSalaryMin(e.target.value)} className={inputClass} />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editSalaryMin}
+                  onChange={(e) => setEditSalaryMin(e.target.value)}
+                  className={inputClass}
+                />
               </label>
               <label className="block">
                 <span className={labelClass}>Salary max</span>
-                <input type="number" min="0" step="0.01" value={editSalaryMax} onChange={(e) => setEditSalaryMax(e.target.value)} className={inputClass} />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editSalaryMax}
+                  onChange={(e) => setEditSalaryMax(e.target.value)}
+                  className={inputClass}
+                />
               </label>
               <label className="block">
                 <span className={labelClass}>Country</span>
-                <input value={editCountry} onChange={(e) => setEditCountry(e.target.value)} className={inputClass} />
+                <input
+                  value={editCountry}
+                  onChange={(e) => setEditCountry(e.target.value)}
+                  className={inputClass}
+                />
               </label>
               <label className="block">
                 <span className={labelClass}>City</span>
-                <input value={editCity} onChange={(e) => setEditCity(e.target.value)} className={inputClass} />
+                <input
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  className={inputClass}
+                />
               </label>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditOpen(false)} className={btnSecondary}>Cancel</button>
-              <button type="submit" disabled={busy} className={btnPrimary}>{busy ? 'Saving…' : 'Save changes'}</button>
+              <button type="button" onClick={() => setEditOpen(false)} className={btnSecondary}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className={btnPrimary}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
             </div>
           </form>
         </Modal>

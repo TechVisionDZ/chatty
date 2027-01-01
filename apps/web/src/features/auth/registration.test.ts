@@ -47,10 +47,12 @@ describe('registration validation', () => {
 
   it('validates email and matching passwords in step 3', () => {
     expect(validateRegistrationStep(3, { ...valid, email: 'not-an-email' })).toMatch(/email/);
-    expect(validateRegistrationStep(3, { ...valid, password: 'short', confirmPassword: 'short' })).toMatch(
-      /8 characters/,
+    expect(
+      validateRegistrationStep(3, { ...valid, password: 'short', confirmPassword: 'short' }),
+    ).toMatch(/8 characters/);
+    expect(validateRegistrationStep(3, { ...valid, confirmPassword: 'other' })).toMatch(
+      /do not match/,
     );
-    expect(validateRegistrationStep(3, { ...valid, confirmPassword: 'other' })).toMatch(/do not match/);
   });
 });
 

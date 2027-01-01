@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import chatty.techvisiondz.com.core.util.RegistrationForm
 import chatty.techvisiondz.com.core.util.validateRegistrationStep
 import chatty.techvisiondz.com.feature.auth.data.SupabaseAuthRepository
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthDeepLink
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthLinkKind
 import chatty.techvisiondz.com.feature.auth.domain.model.AuthUser
 import chatty.techvisiondz.com.feature.auth.domain.repository.AuthRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,9 @@ data class AuthUiState(
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val currentUser: AuthUser? = null,
+    val passwordRecovery: Boolean = false,
+    val recoveryPassword: String = "",
+    val recoveryConfirmPassword: String = "",
 ) {
     fun toRegistrationForm(): RegistrationForm = RegistrationForm(
         firstName = firstName,
@@ -95,6 +100,114 @@ class AuthViewModel(
     fun updatePhoneNumber(value: String) = _uiState.update { it.copy(phoneNumber = value) }
     fun updateCountry(value: String) = _uiState.update { it.copy(country = value) }
     fun updateConfirmPassword(value: String) = _uiState.update { it.copy(confirmPassword = value) }
+    fun updateRecoveryPassword(value: String) = _uiState.update { it.copy(recoveryPassword = value) }
+    fun updateRecoveryConfirmPassword(value: String) = _uiState.update { it.copy(recoveryConfirmPassword = value) }
+
+    /**
+     * Handles a chatty://auth-callback link that opened the Android app.
+     * Recovery links open the new-password screen. Confirmation links keep an
+     * existing session and only show a message when the user is signed in.
+     */
+    fun completeAuthLink(uri: String) {
+        val link = AuthDeepLink.parse(uri) ?: return
+        if (!link.error.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = link.errorDescription
+                        ?: "This sign-in link is invalid or has expired. Request a new email and try again.",
+                )
+            }
+            return
+        }
+        if (!link.hasCredentials) {
+            _uiState.update {
+                it.copy(errorMessage = "This link is missing its sign-in code. Request a new email.")
+            }
+            return
+        }
+        if (link.kind == AuthLinkKind.EmailConfirmation && _uiState.value.currentUser != null) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = null,
+                    successMessage = "Email address confirmed. You are already signed in.",
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+        viewModelScope.launch {
+            authRepository.completeAuthLink(link)
+                .onSuccess {
+                    val recovery = link.kind == AuthLinkKind.PasswordRecovery
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            currentUser = authRepository.currentUser.value,
+                            passwordRecovery = recovery,
+                            recoveryPassword = "",
+                            recoveryConfirmPassword = "",
+                            successMessage = if (recovery) null else "Email address confirmed. Welcome to Chatty!",
+                        )
+                    }
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "This link is invalid or has expired. Request a new email and try again.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun submitRecoveryPassword() {
+        val state = _uiState.value
+        val error = when {
+            state.recoveryPassword.length < 8 -> "Password must be at least 8 characters."
+            state.recoveryPassword != state.recoveryConfirmPassword -> "Passwords do not match."
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(errorMessage = error) }
+            return
+        }
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, successMessage = null) }
+        viewModelScope.launch {
+            authRepository.updatePassword(state.recoveryPassword)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            passwordRecovery = false,
+                            recoveryPassword = "",
+                            recoveryConfirmPassword = "",
+                            successMessage = "Your password has been updated. You are signed in.",
+                        )
+                    }
+                }
+                .onFailure { cause ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = cause.message ?: "Could not update your password. Try again.",
+                        )
+                    }
+                }
+        }
+    }
+
+    /** Leaves the recovery screen and continues into the signed-in app. */
+    fun finishPasswordRecovery() = _uiState.update {
+        it.copy(
+            passwordRecovery = false,
+            errorMessage = null,
+            recoveryPassword = "",
+            recoveryConfirmPassword = "",
+        )
+    }
+
+    fun dismissAuthMessage() = _uiState.update { it.copy(errorMessage = null, successMessage = null) }
 
     fun registrationNext() {
         val state = _uiState.value
@@ -215,6 +328,7 @@ class AuthViewModel(
                         currentUser = null,
                         successMessage = "Logged out successfully.",
                         errorMessage = null,
+                        passwordRecovery = false,
                         mode = AuthMode.Login,
                         password = "",
                         confirmPassword = "",

@@ -65,10 +65,7 @@ export function formatPhonePreview(raw: string): string {
   return normalizePhoneNumber(raw) ?? raw.trim();
 }
 
-export function validateRegistrationStep(
-  step: number,
-  data: RegistrationData,
-): string | null {
+export function validateRegistrationStep(step: number, data: RegistrationData): string | null {
   switch (step) {
     case 0: {
       const first = data.firstName.trim();

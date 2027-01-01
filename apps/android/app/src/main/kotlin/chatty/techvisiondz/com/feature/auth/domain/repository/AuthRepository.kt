@@ -1,5 +1,6 @@
 package chatty.techvisiondz.com.feature.auth.domain.repository
 
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthDeepLink
 import chatty.techvisiondz.com.feature.auth.domain.model.AuthUser
 import kotlinx.coroutines.flow.StateFlow
 
@@ -25,4 +26,5 @@ interface AuthRepository {
     suspend fun signOutOthers(): Result<Unit>
     suspend fun signOutAll(): Result<Unit>
     suspend fun restoreSession()
+    suspend fun completeAuthLink(link: AuthDeepLink): Result<Unit>
 }

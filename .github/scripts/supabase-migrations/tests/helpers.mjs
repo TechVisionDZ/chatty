@@ -8,7 +8,7 @@ export const SCRIPT_DIR = path.join(REPO_ROOT, '.github', 'scripts', 'supabase-m
 export const PREFIX = '202603010000';
 
 export const ALL_VERSIONS = Array.from(
-  { length: 32 },
+  { length: 33 },
   (_, index) => `${PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 export const BASELINE_VERSIONS = ALL_VERSIONS.slice(0, 12);
@@ -24,6 +24,7 @@ export const V29 = ALL_VERSIONS[28];
 export const V30 = ALL_VERSIONS[29];
 export const V31 = ALL_VERSIONS[30];
 export const V32 = ALL_VERSIONS[31];
+export const V33 = ALL_VERSIONS[32];
 
 export function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'chatty-migration-test-'));

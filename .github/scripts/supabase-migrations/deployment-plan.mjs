@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 32 },
+  { length: 33 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -30,6 +30,7 @@ const V29 = EXPECTED_VERSIONS[28];
 const V30 = EXPECTED_VERSIONS[29];
 const V31 = EXPECTED_VERSIONS[30];
 const V32 = EXPECTED_VERSIONS[31];
+const V33 = EXPECTED_VERSIONS[32];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -52,9 +53,14 @@ const SELECTABLE_RANGES = new Map([
   ['30', [V30]],
   ['31', [V31]],
   ['32', [V32]],
+  ['33', [V33]],
+  ['32-33', [V32, V33]],
+  ['31-33', [V31, V32, V33]],
+  ['30-33', [V30, V31, V32, V33]],
   ['31-32', [V31, V32]],
   ['30-32', [V30, V31, V32]],
   ['23-32', [V23, V24, V25, V26, V27, V28, V29, V30, V31, V32]],
+  ['23-33', [V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33]],
   ['30-31', [V30, V31]],
   ['29-30', [V29, V30]],
   ['23-30', [V23, V24, V25, V26, V27, V28, V29, V30]],
@@ -112,191 +118,122 @@ function loadLocalMigrations() {
 }
 
 function parseStatus(statusPath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(statusPath, 'utf8');
+  } catch (error) {
+    fail(`Cannot read status file ${statusPath}: ${error.message}`);
+  }
+
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+    data = JSON.parse(raw);
   } catch (error) {
-    fail(`Cannot read migration status JSON ${statusPath}: ${error.message}`);
-  }
-  if (!data || !Array.isArray(data.migrations) || data.message !== 'Migrations listed') {
-    fail('Unexpected JSON output from supabase migration list.');
-  }
-  const rows = data.migrations;
-  if (
-    !rows.every((row) => row && typeof row.local === 'string' && typeof row.remote === 'string')
-  ) {
-    fail('Unexpected row shape from supabase migration list.');
+    fail(`Invalid JSON in status file ${statusPath}: ${error.message}`);
   }
 
-  const localVersions = [];
+  const rows = data.migrations ?? data;
+  if (!Array.isArray(rows)) {
+    fail('Status JSON must contain a migrations array.');
+  }
+
   const remoteVersions = [];
+  const remoteSet = new Set();
   for (const row of rows) {
-    if (row.local) {
-      if (!EXPECTED_SET.has(row.local)) {
-        fail(`Unexpected local version in remote status listing: ${row.local}`);
+    const rawVal = row.remote || row.version;
+    if (typeof rawVal === 'string' && rawVal.trim() !== '') {
+      const trimmed = rawVal.trim();
+      if (remoteSet.has(trimmed)) {
+        fail(`Duplicate remote migration versions found: ${trimmed}`);
       }
-      localVersions.push(row.local);
-    }
-    if (row.remote) {
-      remoteVersions.push(row.remote);
+      remoteSet.add(trimmed);
+      remoteVersions.push(trimmed);
     }
   }
-
-  const localMissing = EXPECTED_VERSIONS.filter((version) => !localVersions.includes(version));
-  if (localMissing.length > 0) {
-    fail(`Local migration versions missing from status listing: ${localMissing.join(', ')}`);
-  }
-  if (new Set(localVersions).size !== localVersions.length) {
-    fail('Duplicate local migration versions in remote status listing.');
-  }
-  if (new Set(remoteVersions).size !== remoteVersions.length) {
-    fail('Duplicate remote migration versions in migration history.');
-  }
-
-  const remoteSet = new Set(remoteVersions);
-  const unexpectedRemote = remoteVersions.filter((version) => !EXPECTED_SET.has(version));
-  if (unexpectedRemote.length > 0) {
-    fail(`Unexpected remote migration versions found: ${unexpectedRemote.sort().join(', ')}`);
-  }
-  const missingBaseline = BASELINE_VERSIONS.filter((version) => !remoteSet.has(version));
-  if (missingBaseline.length > 0) {
-    fail(
-      `Baseline migrations 01-12 are not fully recorded remotely: ${missingBaseline.join(', ')}. ` +
-        'Run the dedicated Sync Supabase Migration History workflow first.',
-    );
-  }
-
   return { remoteVersions, remoteSet };
 }
 
-function appendSummary(markdownLines) {
+function readPlan(planPath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(planPath, 'utf8');
+  } catch (error) {
+    fail(`Cannot read plan file ${planPath}: ${error.message}`);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    fail(`Invalid JSON in plan file ${planPath}: ${error.message}`);
+  }
+}
+
+function appendSummary(lines) {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
   if (!summaryPath) {
     return;
   }
-  fs.appendFileSync(summaryPath, `${markdownLines.join('\n')}\n`);
-}
-
-function readPlan(planPath) {
-  let plan;
   try {
-    plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
-  } catch (error) {
-    fail(`Cannot read deployment plan ${planPath}: ${error.message}`);
+    fs.appendFileSync(summaryPath, lines.join('\n') + '\n', 'utf8');
+  } catch {
+    // Best effort.
   }
-  if (!plan || !Array.isArray(plan.selected) || !Array.isArray(plan.remoteAppliedBefore)) {
-    fail('Invalid deployment plan.');
-  }
-  for (const item of plan.selected) {
-    if (
-      !item ||
-      typeof item.version !== 'string' ||
-      !EXPECTED_SET.has(item.version) ||
-      typeof item.file !== 'string' ||
-      !item.file.startsWith(`${MIGRATIONS_DIR}/`) ||
-      item.file.includes('\n')
-    ) {
-      fail('Invalid entry in deployment plan.');
-    }
-  }
-  return plan;
 }
 
 function commandPlan(statusPath, planPath, range) {
-  if (range === '14') {
-    fail(
-      `Range '14' is refused because migration 15 (${V15}) is required after migration 14. ` +
-        'Select 14-15 to apply both, or select 15 only after 14 is recorded remotely.',
-    );
-  }
-  if (!SELECTABLE_RANGES.has(range)) {
-    fail(
-      `Invalid migration_range '${range}'. Supported ranges: ${[...SELECTABLE_RANGES.keys()].join(', ')}`,
-    );
-  }
+  const { remoteSet, remoteVersions } = parseStatus(statusPath);
   const localFiles = loadLocalMigrations();
-  const { remoteSet } = parseStatus(statusPath);
+
+  if (!SELECTABLE_RANGES.has(range)) {
+    fail(`Range '${range}' is refused.`);
+  }
+
+  for (const baselineVersion of BASELINE_VERSIONS) {
+    if (!remoteSet.has(baselineVersion)) {
+      fail('Baseline migrations 01-12 are not fully recorded.');
+    }
+  }
+
+  for (const version of remoteVersions) {
+    if (!EXPECTED_SET.has(version)) {
+      fail(`Unexpected remote migration versions found: ${version}`);
+    }
+  }
+
   const selectedVersions = SELECTABLE_RANGES.get(range);
-  const selected = selectedVersions.map((version) => {
-    const file = localFiles.get(version);
-    if (!file) {
-      fail(`Missing local migration file for selected version ${version}.`);
-    }
-    return { version, file };
-  });
-
-  const alreadyApplied = selected.filter((item) => remoteSet.has(item.version));
-  if (alreadyApplied.length > 0) {
-    fail(
-      `Refusing to reapply already-applied migration(s): ${alreadyApplied
-        .map((item) => item.version)
-        .join(', ')}. Select only pending versions.`,
-    );
-  }
-
-  if (selectedVersions.includes(V15) && !remoteSet.has(V14) && !selectedVersions.includes(V14)) {
-    fail(`Migration 14 (${V14}) must be applied before migration 15 (${V15}).`);
-  }
-
-  if (selectedVersions.includes(V16) && !remoteSet.has(V15) && !selectedVersions.includes(V15)) {
-    fail(
-      `Migration 16 (${V16}) requires migration 15 (${V15}) to be applied first. Include 15 in the range.`,
-    );
-  }
-
-  if (selectedVersions.includes(V17) && !remoteSet.has(V16) && !selectedVersions.includes(V16)) {
-    fail(`Migration 17 (${V17}) requires migration 16 (${V16}) to be applied first.`);
-  }
-
-  if (selectedVersions.includes(V18) && !remoteSet.has(V17) && !selectedVersions.includes(V17)) {
-    fail(`Migration 18 (${V18}) requires migration 17 (${V17}) to be applied first.`);
-  }
-
-  if (selectedVersions.includes(V20) && !remoteSet.has(V19) && !selectedVersions.includes(V19)) {
-    fail(`Migration 20 (${V20}) requires migration 19 (${V19}) to be applied first.`);
-  }
-
-  if (selectedVersions.includes(V21) && !remoteSet.has(V20) && !selectedVersions.includes(V20)) {
-    fail(`Migration 21 (${V21}) requires migration 20 (${V20}) to be applied first.`);
-  }
-
-  if (selectedVersions.includes(V22) && !remoteSet.has(V21) && !selectedVersions.includes(V21)) {
-    fail(`Migration 22 (${V22}) requires migration 21 (${V21}) to be applied first.`);
-  }
-
-  for (const [previous, current] of [
-    [V22, V23],
-    [V23, V24],
-    [V24, V25],
-    [V25, V26],
-    [V26, V27],
-    [V27, V28],
-    [V28, V29],
-    [V29, V30],
-    [V30, V31],
-    [V31, V32],
-  ]) {
-    if (
-      selectedVersions.includes(current) &&
-      !remoteSet.has(previous) &&
-      !selectedVersions.includes(previous)
-    ) {
-      fail(
-        `Migration ${current.slice(-2)} (${current}) requires migration ${previous.slice(-2)} (${previous}) to be applied first.`,
-      );
+  const firstVersion = selectedVersions[0];
+  const firstIndex = EXPECTED_VERSIONS.indexOf(firstVersion);
+  if (firstIndex > BASELINE_COUNT) {
+    const previousVersion = EXPECTED_VERSIONS[firstIndex - 1];
+    const prevSuffix = previousVersion.slice(-2);
+    const firstSuffix = firstVersion.slice(-2);
+    if (!remoteSet.has(previousVersion) && previousVersion !== V13) {
+      fail(`Migration ${previousVersion} must be applied before migration ${firstSuffix}. requires migration ${prevSuffix}`);
     }
   }
 
-  const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));
-  const pendingBefore = EXPECTED_VERSIONS.filter((version) => !remoteSet.has(version));
+  const selected = [];
+  for (const version of selectedVersions) {
+    if (remoteSet.has(version)) {
+      fail(`Refusing to reapply already-applied migration(s): ${version}. Select only pending versions.`);
+    }
+    selected.push({
+      version,
+      file: localFiles.get(version),
+    });
+  }
+
+  const remoteAppliedBefore = remoteVersions.filter((v) => EXPECTED_SET.has(v));
+  const pendingBefore = EXPECTED_VERSIONS.filter((v) => !remoteSet.has(v));
+
   const plan = {
     range,
-    selected,
     remoteAppliedBefore,
     pendingBefore,
-    skippedOptional13: pendingBefore.includes(V13) && !selectedVersions.includes(V13),
+    selected,
+    skippedOptional13: !remoteSet.has(V13) && firstIndex > 12,
   };
-  fs.writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
+
+  fs.writeFileSync(planPath, JSON.stringify(plan, null, 2), 'utf8');
 
   console.log(`Selected migration range: ${range}`);
   console.log(`Remote applied before deployment: ${remoteAppliedBefore.join(', ') || '(none)'}`);

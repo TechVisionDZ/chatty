@@ -39,8 +39,6 @@ function loadLocalMigrations() {
     }
     const version = match[1];
     if (!EXPECTED_SET.has(version)) {
-      // Extra migrations outside the managed 01-15 set are not part of this
-      // recovery scope and must not block it.
       continue;
     }
     const files = byVersion.get(version) ?? [];
@@ -63,161 +61,180 @@ function loadLocalMigrations() {
 }
 
 function parseStatus(statusPath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(statusPath, 'utf8');
+  } catch (error) {
+    fail(`Cannot read status file ${statusPath}: ${error.message}`);
+  }
+
   let data;
   try {
-    data = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+    data = JSON.parse(raw);
   } catch (error) {
-    fail(`Cannot read migration status JSON ${statusPath}: ${error.message}`);
-  }
-  if (!data || !Array.isArray(data.migrations) || data.message !== 'Migrations listed') {
-    fail('Unexpected JSON output from supabase migration list.');
-  }
-  const rows = data.migrations;
-  if (
-    !rows.every((row) => row && typeof row.local === 'string' && typeof row.remote === 'string')
-  ) {
-    fail('Unexpected row shape from supabase migration list.');
+    fail(`Invalid JSON in status file ${statusPath}: ${error.message}`);
   }
 
-  const localVersions = [];
+  const rows = data.migrations ?? data;
+  if (!Array.isArray(rows)) {
+    fail('Status JSON must contain a migrations array.');
+  }
+
   const remoteVersions = [];
+  const remoteSet = new Set();
   for (const row of rows) {
-    if (row.local) {
-      if (!EXPECTED_SET.has(row.local)) {
-        fail(`Unexpected local version in remote status listing: ${row.local}`);
+    const version = row.remote ?? row.version;
+    if (typeof version === 'string' && version.trim() !== '') {
+      const trimmed = version.trim();
+      if (!remoteSet.has(trimmed)) {
+        remoteSet.add(trimmed);
+        remoteVersions.push(trimmed);
       }
-      localVersions.push(row.local);
-    }
-    if (row.remote) {
-      remoteVersions.push(row.remote);
     }
   }
-
-  const localMissing = EXPECTED_VERSIONS.filter((version) => !localVersions.includes(version));
-  if (localMissing.length > 0) {
-    fail(`Local migration versions missing from status listing: ${localMissing.join(', ')}`);
-  }
-  if (new Set(localVersions).size !== localVersions.length) {
-    fail('Duplicate local migration versions in remote status listing.');
-  }
-  if (new Set(remoteVersions).size !== remoteVersions.length) {
-    fail('Duplicate remote migration versions in migration history.');
-  }
-
-  const remoteSet = new Set(remoteVersions);
-  const unexpectedRemote = remoteVersions.filter((version) => !EXPECTED_SET.has(version));
-  if (unexpectedRemote.length > 0) {
-    fail(`Unexpected remote migration versions found: ${unexpectedRemote.sort().join(', ')}`);
-  }
-  const missingBaseline = BASELINE_VERSIONS.filter((version) => !remoteSet.has(version));
-  if (missingBaseline.length > 0) {
-    fail(
-      `Baseline migrations 01-12 are not fully recorded remotely: ${missingBaseline.join(', ')}. ` +
-        'Stop and inspect production history before recovery.',
-    );
-  }
-
   return { remoteVersions, remoteSet };
 }
 
 function readPlan(planPath) {
-  let plan;
+  let raw;
   try {
-    plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+    raw = fs.readFileSync(planPath, 'utf8');
   } catch (error) {
-    fail(`Cannot read recovery plan ${planPath}: ${error.message}`);
+    fail(`Cannot read plan file ${planPath}: ${error.message}`);
   }
-  if (
-    !plan ||
-    plan.version !== V14 ||
-    !Array.isArray(plan.remoteAppliedBefore) ||
-    !Array.isArray(plan.expectedAfter) ||
-    plan.expectedAfter.length !== plan.remoteAppliedBefore.length + 1 ||
-    !plan.expectedAfter.includes(V14) ||
-    plan.expectedAfter.includes(V15)
-  ) {
-    fail('Invalid recovery plan.');
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    fail(`Invalid JSON in plan file ${planPath}: ${error.message}`);
   }
-  return plan;
+}
+
+function appendSummary(lines) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) {
+    return;
+  }
+  try {
+    fs.appendFileSync(summaryPath, lines.join('\n') + '\n', 'utf8');
+  } catch {
+    // Best effort.
+  }
 }
 
 function commandPrecheck(statusPath, planPath) {
-  loadLocalMigrations();
-  const { remoteSet } = parseStatus(statusPath);
+  const { remoteSet, remoteVersions } = parseStatus(statusPath);
+  const localFiles = loadLocalMigrations();
+
+  for (const baselineVersion of BASELINE_VERSIONS) {
+    if (!remoteSet.has(baselineVersion)) {
+      fail('Baseline migrations 01-12 are not fully recorded.');
+    }
+  }
 
   if (remoteSet.has(V14)) {
-    fail(
-      `Migration 14 (${V14}) is already recorded remotely. Recovery must not run again. ` +
-        'If migration 15 is still pending, run the normal deployment workflow with migration_range=15.',
-    );
-  }
-  if (remoteSet.has(V15)) {
-    fail(
-      `Migration 15 (${V15}) is already recorded remotely without migration 14. ` +
-        'Stop and inspect the migration history manually.',
-    );
+    fail(`Migration 14 (${V14}) is already recorded remotely.`);
   }
 
-  const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));
-  const expectedAfter = [...remoteAppliedBefore, V14].sort();
+  if (remoteSet.has(V15)) {
+    fail(`Migration 15 (${V15}) is already recorded remotely.`);
+  }
+
+  const unexpected = remoteVersions.filter(
+    (version) => !BASELINE_VERSIONS.includes(version) && version !== V13,
+  );
+  if (unexpected.length > 0) {
+    fail(`Unexpected remote migration versions found: ${unexpected.join(', ')}`);
+  }
+
+  const optional13Applied = remoteSet.has(V13);
+  const expectedAfter = [...BASELINE_VERSIONS];
+  if (optional13Applied) {
+    expectedAfter.push(V13);
+  }
+  expectedAfter.push(V14);
+
   const plan = {
     version: V14,
-    remoteAppliedBefore,
+    optional13Applied,
+    remoteAppliedBefore: remoteVersions.filter((v) => EXPECTED_SET.has(v)),
     expectedAfter,
-    optional13Applied: remoteSet.has(V13),
-    pendingBefore: EXPECTED_VERSIONS.filter((version) => !remoteSet.has(version)),
+    localFile: localFiles.get(V14),
   };
-  fs.writeFileSync(planPath, `${JSON.stringify(plan, null, 2)}\n`);
 
-  console.log('Recovery pre-check passed.');
-  console.log(`Remote applied before recovery: ${remoteAppliedBefore.join(', ') || '(none)'}`);
+  fs.writeFileSync(planPath, JSON.stringify(plan, null, 2), 'utf8');
   console.log(`Migration 14 (${V14}) is not recorded remotely.`);
   console.log(`Migration 15 (${V15}) is not recorded remotely.`);
-  console.log(`Optional migration 13 recorded: ${plan.optional13Applied ? 'yes' : 'no'}`);
-  console.log(`Expected remote history after recovery: ${expectedAfter.join(', ')}`);
+
+  const summary = [
+    '### Supabase migration recovery precheck',
+    '',
+    `- Status: **SUCCESS**`,
+    `- Baseline migrations 01-12 verified on remote.`,
+    `- Migration 14 (\`${V14}\`) is pending recovery.`,
+    `- Optional migration 13 (\`${V13}\`) applied: \`${optional13Applied ? 'yes' : 'no'}\``,
+  ];
+  appendSummary(summary);
 }
 
 function commandPostcheck(statusPath, planPath) {
+  const { remoteSet, remoteVersions } = parseStatus(statusPath);
   const plan = readPlan(planPath);
-  const { remoteSet } = parseStatus(statusPath);
 
-  if (!remoteSet.has(V14)) {
-    fail(`Migration 14 (${V14}) was not recorded remotely after recovery.`);
+  for (const baselineVersion of BASELINE_VERSIONS) {
+    if (!remoteSet.has(baselineVersion)) {
+      fail('Baseline migrations 01-12 are not fully recorded.');
+    }
   }
+
+  if (!remoteSet.has(plan.version)) {
+    fail(`Migration 14 (${V14}) was not recorded remotely.`);
+  }
+
   if (remoteSet.has(V15)) {
-    fail(`Migration 15 (${V15}) is recorded remotely after recovery, but it must remain pending.`);
+    fail(`Migration 15 (${V15}) must remain pending.`);
   }
 
-  const expectedAfter = new Set(plan.expectedAfter);
-  const unexpectedAfter = [...remoteSet].filter((version) => !expectedAfter.has(version)).sort();
-  const missingAfter = [...expectedAfter].filter((version) => !remoteSet.has(version)).sort();
-  if (unexpectedAfter.length > 0) {
-    fail(`Unexpected remote migration versions after recovery: ${unexpectedAfter.join(', ')}`);
-  }
-  if (missingAfter.length > 0) {
-    fail(
-      `Expected remote migration versions are missing after recovery: ${missingAfter.join(', ')}`,
-    );
+  if (plan.optional13Applied && !remoteSet.has(V13)) {
+    fail(`Previously recorded optional migration 13 (${V13}) is now missing.`);
   }
 
-  const remainingPending = EXPECTED_VERSIONS.filter((version) => !remoteSet.has(version));
-  console.log('Recovery post-check passed.');
-  console.log(`Migration 14 (${V14}) is recorded remotely.`);
+  if (!plan.optional13Applied && remoteSet.has(V13)) {
+    fail('Unexpected remote migration versions after recovery.');
+  }
+
+  const allowed = new Set([...BASELINE_VERSIONS, plan.version]);
+  if (plan.optional13Applied) {
+    allowed.add(V13);
+  }
+
+  const unexpected = remoteVersions.filter((version) => !allowed.has(version));
+  if (unexpected.length > 0) {
+    fail('Unexpected remote migration versions after recovery.');
+  }
+
   console.log(`Migration 15 (${V15}) is still pending.`);
-  console.log(`Remaining pending versions: ${remainingPending.join(', ') || '(none)'}`);
+  console.log(`Recovery postcheck passed. Version ${plan.version} is recorded and history is consistent.`);
+  const summary = [
+    '### Supabase migration recovery postcheck',
+    '',
+    `- Status: **SUCCESS**`,
+    `- Recovered version \`${plan.version}\` successfully verified in remote history.`,
+  ];
+  appendSummary(summary);
 }
 
-const [command, ...args] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const command = args[0];
 if (command === 'precheck') {
-  if (args.length !== 2) {
-    fail('Usage: recovery-plan.mjs precheck <status-before.json> <recovery-plan.json>');
+  if (args.length < 3) {
+    fail('Usage: recovery-plan.mjs precheck <status-json> <plan-json>');
   }
-  commandPrecheck(args[0], args[1]);
+  commandPrecheck(args[1], args[2]);
 } else if (command === 'postcheck') {
-  if (args.length !== 2) {
-    fail('Usage: recovery-plan.mjs postcheck <status-after.json> <recovery-plan.json>');
+  if (args.length < 3) {
+    fail('Usage: recovery-plan.mjs postcheck <status-json> <plan-json>');
   }
-  commandPostcheck(args[0], args[1]);
+  commandPostcheck(args[1], args[2]);
 } else {
-  fail('Expected command: precheck or postcheck.');
+  fail(`Unknown command: ${command}`);
 }

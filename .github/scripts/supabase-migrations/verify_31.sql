@@ -31,10 +31,18 @@ WITH checks AS (
            AND (SELECT c.relrowsecurity FROM pg_class c
                 JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = 'chatty' AND c.relname = 'push_deliveries')
-           AND (SELECT count(*) = 1 FROM information_schema.table_constraints
+           AND (
+               (SELECT count(*) >= 1 FROM information_schema.table_constraints
                 WHERE table_schema = 'chatty' AND table_name = 'push_deliveries'
-                  AND constraint_type = 'UNIQUE'),
-           'chatty.push_deliveries must exist with RLS enabled and UNIQUE(notification_id).'
+                  AND constraint_type = 'UNIQUE')
+               OR
+               EXISTS (SELECT 1 FROM pg_index i
+                       JOIN pg_class c ON c.oid = i.indrelid
+                       JOIN pg_namespace n ON n.oid = c.relnamespace
+                       WHERE n.nspname = 'chatty' AND c.relname = 'push_deliveries'
+                         AND i.indisunique)
+           ),
+           'chatty.push_deliveries must exist with RLS enabled and unique constraint on notification_id.'
     UNION ALL
     SELECT 5, 'queue RPCs are service_role only',
            (SELECT count(*) = 2

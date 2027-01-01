@@ -54,6 +54,7 @@ WITH checks AS (
                      AND t.tgname = 'on_notification_enqueue_push'),
            'chatty.notifications must have trigger on_notification_enqueue_push.'
 )
-SELECT CASE WHEN bool_and(passed) THEN 'CHATTY_DEPLOY_VERIFY_31_OK'
-            ELSE 'CHATTY_DEPLOY_VERIFY_31_FAILED' END AS result
-FROM checks;
+SELECT COALESCE(
+    (SELECT string_agg(check_name, ', ') FROM checks WHERE NOT passed),
+    'CHATTY_DEPLOY_VERIFY_31_OK'
+) AS result;

@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 30 },
+  { length: 32 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -28,6 +28,8 @@ const V27 = EXPECTED_VERSIONS[26];
 const V28 = EXPECTED_VERSIONS[27];
 const V29 = EXPECTED_VERSIONS[28];
 const V30 = EXPECTED_VERSIONS[29];
+const V31 = EXPECTED_VERSIONS[30];
+const V32 = EXPECTED_VERSIONS[31];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -48,8 +50,15 @@ const SELECTABLE_RANGES = new Map([
   ['28', [V28]],
   ['29', [V29]],
   ['30', [V30]],
+  ['31', [V31]],
+  ['32', [V32]],
+  ['31-32', [V31, V32]],
+  ['30-32', [V30, V31, V32]],
+  ['23-32', [V23, V24, V25, V26, V27, V28, V29, V30, V31, V32]],
+  ['30-31', [V30, V31]],
   ['29-30', [V29, V30]],
   ['23-30', [V23, V24, V25, V26, V27, V28, V29, V30]],
+  ['23-31', [V23, V24, V25, V26, V27, V28, V29, V30, V31]],
   ['14-15', [V14, V15]],
   ['13-15', [V13, V14, V15]],
   ['15-16', [V15, V16]],
@@ -264,6 +273,8 @@ function commandPlan(statusPath, planPath, range) {
     [V27, V28],
     [V28, V29],
     [V29, V30],
+    [V30, V31],
+    [V31, V32],
   ]) {
     if (
       selectedVersions.includes(current) &&

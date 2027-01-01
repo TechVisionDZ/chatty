@@ -448,6 +448,17 @@ fun SettingsScreen(
                             onSave { it.copy(pushNotifications = value) }
                         }
                         Text(
+                            if (chatty.techvisiondz.com.core.push.ChattyPushManager.isConfigured) {
+                                "Push notifications are delivered through Firebase Cloud Messaging to " +
+                                    "devices where notifications are allowed."
+                            } else {
+                                "Firebase Cloud Messaging is not configured in this build yet. Your " +
+                                    "push preference is saved for when it is supplied."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
                             "Notification categories",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,

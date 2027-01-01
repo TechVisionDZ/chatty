@@ -32,7 +32,28 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="chatty" android:host="auth-callback" />
             </intent-filter>
+            <!-- Firebase notification clicks routed back into the app. -->
+            <intent-filter>
+                <action android:name="CHATTY_PUSH_CLICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <!-- Receives FCM token refreshes and foreground messages. -->
+        <service
+            android:name=".core.push.ChattyMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="chatty_social" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_launcher_foreground" />
     </application>
 
 </manifest>

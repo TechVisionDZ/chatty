@@ -1723,6 +1723,37 @@ class ChattyRepository {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Firebase push device tokens (auth-derived RPCs, migration 31)
+    // ---------------------------------------------------------------------
+
+    suspend fun registerDeviceToken(
+        token: String,
+        deviceId: String? = null,
+        appVersion: String? = null,
+        locale: String? = null,
+    ): String? {
+        val params = buildJsonObject {
+            put("p_platform", "android")
+            put("p_token", token)
+            if (deviceId != null) put("p_device_id", deviceId)
+            if (appVersion != null) put("p_app_version", appVersion)
+            if (locale != null) put("p_locale", locale)
+        }
+        return runCatching { rpcScalar("register_device_token", params) }.getOrNull()?.trim('"')
+    }
+
+    suspend fun unregisterDeviceToken(token: String): Boolean {
+        val result = rpc(
+            "unregister_device_token",
+            buildJsonObject {
+                put("p_platform", "android")
+                put("p_token", token)
+            },
+        )
+        return result.trim().trim('"').equals("true", ignoreCase = true)
+    }
+
     suspend fun touchActivity() {
         rpc("touch_activity")
     }

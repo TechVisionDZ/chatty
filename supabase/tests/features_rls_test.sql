@@ -773,13 +773,16 @@ SELECT set_config('request.jwt.claims',
     '{"sub": "d4444444-4444-4444-8444-444444444444", "role": "authenticated"}', true);
 DO $$
 DECLARE
-    v_export JSONB;
     v_count INTEGER;
+    v_export_exists BOOLEAN;
+    v_reactivate_exists BOOLEAN;
 BEGIN
-    v_export := chatty.export_my_data();
-    ASSERT (v_export -> 'profile' ->> 'username') = 'dave', 'Export should contain own profile';
+    SELECT to_regprocedure('chatty.export_my_data()') IS NOT NULL INTO v_export_exists;
+    ASSERT v_export_exists = FALSE, 'Data export endpoint must be removed';
+    SELECT to_regprocedure('chatty.reactivate_my_account()') IS NOT NULL INTO v_reactivate_exists;
+    ASSERT v_reactivate_exists = FALSE, 'Reactivation RPC must be removed';
 
-    -- Dave cannot export or delete somebody else's data: RPCs only ever use auth.uid()
+    -- Deactivation now schedules permanent deletion after 15 days.
     PERFORM chatty.deactivate_my_account();
     ASSERT (SELECT deactivated_at IS NOT NULL FROM chatty.get_my_profile()),
         'Account should be deactivated';
@@ -787,10 +790,6 @@ BEGIN
     SELECT count(*) INTO v_count FROM chatty.profiles
     WHERE id = 'a1111111-1111-4111-8111-111111111111';
     ASSERT v_count = 0, 'Deactivated user cannot view other profiles';
-
-    PERFORM chatty.reactivate_my_account();
-    ASSERT (SELECT deactivated_at IS NULL FROM chatty.get_my_profile()),
-        'Account should be reactivated';
 
     -- Roles are readable by their owner only
     SELECT count(*) INTO v_count FROM chatty.user_roles WHERE user_id = 'e5555555-5555-4555-8555-555555555555';

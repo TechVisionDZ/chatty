@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { BrandMark } from '@/components/ui/Brand';
+import { Icon3D } from '@/components/ui/Icon3D';
 import { btnPrimary, btnSecondary, inputClass, labelClass } from '@/components/ui/styles';
+import { useI18n } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 
 import {
   EMPTY_REGISTRATION,
-  GENDER_OPTIONS,
   REGISTRATION_STEPS,
   formatPhonePreview,
   normalizePhoneNumber,
@@ -17,7 +18,29 @@ import {
 
 export type AuthMode = 'login' | 'register' | 'recovery';
 
+const GENDER_VALUES = ['male', 'female', 'other', 'prefer_not_to_say'] as const;
+
+function validationKey(message: string | null): string | null {
+  if (!message) return null;
+  if (message.startsWith('First name is required')) return 'auth.err.firstNameRequired';
+  if (message.startsWith('First name is too long')) return 'auth.err.firstNameLong';
+  if (message.startsWith('Last name is required')) return 'auth.err.lastNameRequired';
+  if (message.startsWith('Last name is too long')) return 'auth.err.lastNameLong';
+  if (message.startsWith('Username must be')) return 'auth.err.username';
+  if (message.startsWith('Enter your age')) return 'auth.err.ageNumber';
+  if (message.includes('at least 13')) return 'auth.err.ageMin';
+  if (message.startsWith('Select a gender')) return 'auth.err.gender';
+  if (message.startsWith('Enter a valid international phone')) return 'auth.err.phone';
+  if (message.startsWith('Country is required')) return 'auth.err.countryRequired';
+  if (message.startsWith('Country name is too long')) return 'auth.err.countryLong';
+  if (message.startsWith('Enter a valid email')) return 'auth.err.email';
+  if (message.includes('at least 8 characters')) return 'auth.err.passwordShort';
+  if (message.includes('do not match')) return 'auth.err.passwordMatch';
+  return 'common.error';
+}
+
 export const AuthScreen: React.FC = () => {
+  const { t } = useI18n();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,6 +63,11 @@ export const AuthScreen: React.FC = () => {
     setRegistration((current) => ({ ...current, [key]: value }));
   };
 
+  const setValidationError = (raw: string | null) => {
+    const key = validationKey(raw);
+    setError(key ? t(key) : raw);
+  };
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -50,11 +78,11 @@ export const AuthScreen: React.FC = () => {
       if (mode === 'login') {
         const { error: err } = await supabase.auth.signInWithPassword({ email, password });
         if (err) throw err;
-        setMessage('Successfully logged in.');
+        setMessage(t('auth.loggedIn'));
       } else if (mode === 'register') {
         const validationError = validateAllRegistration(registration);
         if (validationError) {
-          setError(validationError);
+          setValidationError(validationError);
           return;
         }
         const { error: err } = await supabase.auth.signUp({
@@ -66,7 +94,7 @@ export const AuthScreen: React.FC = () => {
           },
         });
         if (err) throw err;
-        setMessage('Registration successful! Please check your email for verification.');
+        setMessage(t('auth.registered'));
         setRegistration(EMPTY_REGISTRATION);
         setStep(0);
       } else {
@@ -74,10 +102,10 @@ export const AuthScreen: React.FC = () => {
           redirectTo: window.location.origin,
         });
         if (err) throw err;
-        setMessage('Password recovery instructions sent to your email.');
+        setMessage(t('auth.recoverySent'));
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'An unexpected authentication error occurred.');
+      setError(err instanceof Error ? err.message : t('auth.authError'));
     } finally {
       setLoading(false);
     }
@@ -86,7 +114,7 @@ export const AuthScreen: React.FC = () => {
   const goNext = () => {
     const validationError = validateRegistrationStep(step, registration);
     if (validationError) {
-      setError(validationError);
+      setValidationError(validationError);
       return;
     }
     setError(null);
@@ -114,7 +142,7 @@ export const AuthScreen: React.FC = () => {
           <>
             <div>
               <label htmlFor="register-first-name" className={labelClass}>
-                First name
+                {t('auth.firstName')}
               </label>
               <input
                 id="register-first-name"
@@ -129,7 +157,7 @@ export const AuthScreen: React.FC = () => {
             </div>
             <div>
               <label htmlFor="register-last-name" className={labelClass}>
-                Last name
+                {t('auth.lastName')}
               </label>
               <input
                 id="register-last-name"
@@ -144,7 +172,7 @@ export const AuthScreen: React.FC = () => {
             </div>
             <div>
               <label htmlFor="register-username" className={labelClass}>
-                Username
+                {t('auth.username')}
               </label>
               <input
                 id="register-username"
@@ -154,11 +182,11 @@ export const AuthScreen: React.FC = () => {
                 maxLength={30}
                 value={registration.username}
                 onChange={(e) => updateRegistration('username')(e.target.value)}
-                placeholder="e.g. techvisiondz"
+                placeholder={t('auth.usernamePlaceholder')}
                 className={inputClass}
               />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                3–30 characters: letters, numbers and underscore.
+                {t('auth.usernameHint')}
               </p>
             </div>
           </>
@@ -168,7 +196,7 @@ export const AuthScreen: React.FC = () => {
           <>
             <div>
               <label htmlFor="register-age" className={labelClass}>
-                Age
+                {t('auth.age')}
               </label>
               <input
                 id="register-age"
@@ -181,13 +209,11 @@ export const AuthScreen: React.FC = () => {
                 onChange={(e) => updateRegistration('age')(e.target.value)}
                 className={inputClass}
               />
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Chatty is for people aged 13 and older. Your age is private by default.
-              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('auth.ageHint')}</p>
             </div>
             <div>
               <label htmlFor="register-gender" className={labelClass}>
-                Gender
+                {t('auth.gender')}
               </label>
               <select
                 id="register-gender"
@@ -196,10 +222,10 @@ export const AuthScreen: React.FC = () => {
                 onChange={(e) => updateRegistration('gender')(e.target.value)}
                 className={inputClass}
               >
-                <option value="">Select…</option>
-                {GENDER_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
+                <option value="">{t('auth.select')}</option>
+                {GENDER_VALUES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`auth.gender.${value}`)}
                   </option>
                 ))}
               </select>
@@ -211,7 +237,7 @@ export const AuthScreen: React.FC = () => {
           <>
             <div>
               <label htmlFor="register-phone" className={labelClass}>
-                Phone number
+                {t('auth.phone')}
               </label>
               <input
                 id="register-phone"
@@ -224,15 +250,17 @@ export const AuthScreen: React.FC = () => {
                 className={inputClass}
               />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Use the international format with country code.
+                {t('auth.phoneHint')}
                 {normalizePhoneNumber(registration.phoneNumber)
-                  ? ` Saved as ${formatPhonePreview(registration.phoneNumber)}.`
+                  ? ` ${t('auth.phoneSaved', {
+                      phone: formatPhonePreview(registration.phoneNumber),
+                    })}`
                   : ''}
               </p>
             </div>
             <div>
               <label htmlFor="register-country" className={labelClass}>
-                Country
+                {t('auth.country')}
               </label>
               <input
                 id="register-country"
@@ -242,12 +270,11 @@ export const AuthScreen: React.FC = () => {
                 maxLength={80}
                 value={registration.country}
                 onChange={(e) => updateRegistration('country')(e.target.value)}
-                placeholder="e.g. Algeria"
+                placeholder={t('auth.countryPlaceholder')}
                 className={inputClass}
               />
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Your phone number and country are private and never shown publicly without your
-                permission.
+                {t('auth.countryHint')}
               </p>
             </div>
           </>
@@ -257,7 +284,7 @@ export const AuthScreen: React.FC = () => {
           <>
             <div>
               <label htmlFor="register-email" className={labelClass}>
-                Email address
+                {t('auth.emailAddress')}
               </label>
               <input
                 id="register-email"
@@ -272,7 +299,7 @@ export const AuthScreen: React.FC = () => {
             </div>
             <div>
               <label htmlFor="register-password" className={labelClass}>
-                Password
+                {t('auth.password')}
               </label>
               <input
                 id="register-password"
@@ -287,7 +314,7 @@ export const AuthScreen: React.FC = () => {
             </div>
             <div>
               <label htmlFor="register-confirm-password" className={labelClass}>
-                Confirm password
+                {t('auth.confirmPassword')}
               </label>
               <input
                 id="register-confirm-password"
@@ -305,26 +332,24 @@ export const AuthScreen: React.FC = () => {
       default:
         return (
           <dl className="space-y-2 rounded-xl border border-slate-200 bg-white/60 p-4 text-sm dark:border-slate-800 dark:bg-slate-900/50">
-            {[
-              ['Name', `${registration.firstName} ${registration.lastName}`.trim()],
-              ['Username', `@${registration.username}`],
-              ['Age', registration.age],
+            {(
               [
-                'Gender',
-                GENDER_OPTIONS.find((option) => option.value === registration.gender)?.label ?? '',
-              ],
-              ['Phone', formatPhonePreview(registration.phoneNumber)],
-              ['Country', registration.country],
-              ['Email', registration.email],
-            ].map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3">
-                <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
-                <dd className="text-right font-medium break-all">{value}</dd>
+                ['auth.nameLabel', `${registration.firstName} ${registration.lastName}`.trim()],
+                ['auth.username', `@${registration.username}`],
+                ['auth.age', registration.age],
+                ['auth.gender', t(`auth.gender.${registration.gender || 'prefer_not_to_say'}`)],
+                ['auth.phoneLabel', formatPhonePreview(registration.phoneNumber)],
+                ['auth.countryLabel', registration.country],
+                ['auth.emailLabel', registration.email],
+              ] as ReadonlyArray<readonly [string, string]>
+            ).map(([labelKey, value]) => (
+              <div key={labelKey} className="flex justify-between gap-3">
+                <dt className="text-slate-500 dark:text-slate-400">{t(labelKey)}</dt>
+                <dd className="text-end font-medium break-all">{value}</dd>
               </div>
             ))}
             <p className="pt-2 text-xs text-slate-500 dark:text-slate-400">
-              By creating an account you agree to the Terms of Service and Privacy Policy. Your
-              phone number, age, gender and country stay private unless you choose to share them.
+              {t('auth.reviewNotice')}
             </p>
           </dl>
         );
@@ -342,22 +367,26 @@ export const AuthScreen: React.FC = () => {
             <BrandMark className="h-24 w-auto drop-shadow-lg" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            {mode === 'login' && 'Welcome back to Chatty'}
-            {mode === 'register' && 'Create your Chatty account'}
-            {mode === 'recovery' && 'Reset your password'}
+            {mode === 'login' && t('auth.welcomeBack')}
+            {mode === 'register' && t('auth.createTitle')}
+            {mode === 'recovery' && t('auth.resetTitle')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            TECH VISION DZ Social Platform
+          <p className="mt-1 flex items-center justify-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
+            <Icon3D name="security" className="size-4" decorative />
+            {t('auth.tagline')}
           </p>
         </div>
 
         {isRegister && (
-          <div className="mb-5 space-y-2" aria-label="Registration progress">
+          <div className="mb-5 space-y-2" aria-label={t('auth.registrationProgress')}>
             <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
               <span>
-                Step {step + 1} of {REGISTRATION_STEPS.length}
+                {t('auth.stepOf', {
+                  step: step + 1,
+                  total: REGISTRATION_STEPS.length,
+                })}
               </span>
-              <span>{REGISTRATION_STEPS[step]}</span>
+              <span>{t(`auth.step.${step}`)}</span>
             </div>
             <div
               className="flex gap-1"
@@ -366,9 +395,9 @@ export const AuthScreen: React.FC = () => {
               aria-valuemax={5}
               aria-valuenow={step + 1}
             >
-              {REGISTRATION_STEPS.map((label, index) => (
+              {REGISTRATION_STEPS.map((_, index) => (
                 <span
-                  key={label}
+                  key={index}
                   className={`h-1.5 flex-1 rounded-full ${
                     index <= step ? 'bg-electric-blue-500' : 'bg-slate-200 dark:bg-slate-700'
                   }`}
@@ -407,7 +436,7 @@ export const AuthScreen: React.FC = () => {
             <>
               <div>
                 <label htmlFor="auth-email" className={labelClass}>
-                  Email address
+                  {t('auth.emailAddress')}
                 </label>
                 <input
                   id="auth-email"
@@ -423,7 +452,7 @@ export const AuthScreen: React.FC = () => {
               {mode === 'login' && (
                 <div>
                   <label htmlFor="auth-password" className={labelClass}>
-                    Password
+                    {t('auth.password')}
                   </label>
                   <input
                     id="auth-password"
@@ -432,7 +461,6 @@ export const AuthScreen: React.FC = () => {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
                     className={inputClass}
                   />
                 </div>
@@ -449,7 +477,7 @@ export const AuthScreen: React.FC = () => {
                   disabled={loading}
                   className={`${btnSecondary} flex-1 justify-center`}
                 >
-                  Back
+                  {t('auth.back')}
                 </button>
               )}
               <button
@@ -457,7 +485,11 @@ export const AuthScreen: React.FC = () => {
                 disabled={loading}
                 className={`${btnPrimary} flex-1 justify-center disabled:opacity-50`}
               >
-                {loading ? 'Creating account…' : isReview ? 'Create account' : 'Next'}
+                {loading
+                  ? t('auth.creating')
+                  : isReview
+                    ? t('auth.createAccount')
+                    : t('auth.next')}
               </button>
             </div>
           ) : (
@@ -466,7 +498,11 @@ export const AuthScreen: React.FC = () => {
               disabled={loading}
               className={`${btnPrimary} w-full justify-center py-3 disabled:opacity-50`}
             >
-              {loading ? 'Processing…' : mode === 'login' ? 'Sign in' : 'Send reset instructions'}
+              {loading
+                ? t('auth.processing')
+                : mode === 'login'
+                  ? t('auth.signIn')
+                  : t('auth.sendReset')}
             </button>
           )}
         </form>
@@ -475,13 +511,13 @@ export const AuthScreen: React.FC = () => {
           {mode === 'login' && (
             <>
               <p>
-                Don&apos;t have an account?{' '}
+                {t('auth.noAccount')}{' '}
                 <button
                   type="button"
                   onClick={() => switchMode('register')}
-                  className="font-semibold text-electric-blue-500 hover:underline"
+                  className="text-electric-blue-500 font-semibold hover:underline"
                 >
-                  Sign up
+                  {t('auth.signUp')}
                 </button>
               </p>
               <p>
@@ -490,20 +526,20 @@ export const AuthScreen: React.FC = () => {
                   onClick={() => switchMode('recovery')}
                   className="text-xs text-slate-400 hover:underline"
                 >
-                  Forgot password?
+                  {t('auth.forgot')}
                 </button>
               </p>
             </>
           )}
           {mode !== 'login' && (
             <p>
-              Already have an account?{' '}
+              {t('auth.haveAccount')}{' '}
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="font-semibold text-electric-blue-500 hover:underline"
+                className="text-electric-blue-500 font-semibold hover:underline"
               >
-                Sign in
+                {t('auth.signIn')}
               </button>
             </p>
           )}

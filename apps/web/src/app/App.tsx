@@ -6,6 +6,11 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
 import { Modal } from '@/components/ui/Modal';
 import { AuthScreen, ResetPasswordScreen } from '@/features/auth';
+import {
+  disableWebPushForUser,
+  startWebPushForegroundListener,
+  syncWebPushRegistration,
+} from '@/features/notifications/push';
 import { fetchMyRoles } from '@/features/profile/api';
 import {
   decodeAuthSessionId,
@@ -18,6 +23,7 @@ import { logger } from '@/lib/logger';
 import { useHashLocation } from '@/lib/router';
 import { supabase } from '@/lib/supabase';
 import { applyTheme, readStoredTheme } from '@/lib/theme';
+import { I18nProvider, isLanguage, useI18n } from '@/lib/i18n';
 import { AdminPage } from '@/pages/AdminPage';
 import { CommunitiesPage } from '@/pages/CommunitiesPage';
 import { ContentPreferencesPage } from '@/pages/ContentPreferencesPage';
@@ -41,6 +47,7 @@ import { ShortsPage } from '@/pages/ShortsPage';
 
 function AuthenticatedApp({ session }: { readonly session: Session }) {
   const userId = session.user.id;
+  const { t, setLanguage } = useI18n();
   const location = useHashLocation();
   const [roles, setRoles] = useState({ isAdmin: false, isModerator: false });
   const [signOutOpen, setSignOutOpen] = useState(false);
@@ -59,6 +66,9 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
       .then((prefs) => {
         if (!cancelled) {
           applyTheme(prefs.theme);
+          if (isLanguage(prefs.language)) {
+            setLanguage(prefs.language);
+          }
         }
       })
       .catch(() => applyTheme(readStoredTheme()));
@@ -73,6 +83,40 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     touchActivity().catch(() => undefined);
     return () => {
       cancelled = true;
+    };
+  }, [userId, setLanguage]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let disposed = false;
+    let unsubscribe: (() => void) | null = null;
+
+    fetchPreferences(userId)
+      .then((prefs) => {
+        if (!cancelled) {
+          return syncWebPushRegistration(userId, prefs.push_notifications);
+        }
+        return undefined;
+      })
+      .catch(() => undefined);
+
+    startWebPushForegroundListener()
+      .then((subscription) => {
+        if (!subscription) {
+          return;
+        }
+        if (disposed) {
+          subscription.unsubscribe();
+        } else {
+          unsubscribe = subscription.unsubscribe;
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      disposed = true;
+      unsubscribe?.();
     };
   }, [userId]);
 
@@ -101,6 +145,7 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
     try {
       // End this device's session only. Other devices stay signed in.
       await presenceEnd(presenceSessionId).catch(() => undefined);
+      await disableWebPushForUser().catch(() => undefined);
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) {
         throw error;
@@ -182,12 +227,12 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
   } else {
     page = (
       <div className="mx-auto max-w-xl space-y-3 rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
-        <h1 className="text-xl font-semibold">Page not found</h1>
+        <h1 className="text-xl font-semibold">{t('app.notFound.title')}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          The page <code>#/{location.path}</code> does not exist.
+          {t('app.notFound.body')} <code>#/{location.path}</code>
         </p>
         <a href="#/feed" className="glass-button inline-flex rounded-lg px-4 py-2 text-sm">
-          Go to your feed
+          {t('app.notFound.action')}
         </a>
       </div>
     );
@@ -209,19 +254,16 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
             }}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            Sign out
+            {t('app.signOut')}
           </button>
         }
       >
         {page}
         <CookieConsent />
       </AppShell>
-      <Modal open={signOutOpen} title="Log out of Chatty?" onClose={() => setSignOutOpen(false)}>
+      <Modal open={signOutOpen} title={t('app.signOut.title')} onClose={() => setSignOutOpen(false)}>
         <div className="space-y-3">
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            You will be signed out on this device. Your saved posts and settings stay in your
-            account.
-          </p>
+          <p className="text-sm text-slate-600 dark:text-slate-300">{t('app.signOut.body')}</p>
           {signOutError && (
             <p
               role="alert"
@@ -237,7 +279,7 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
               disabled={signOutBusy}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700"
             >
-              Cancel
+              {t('app.cancel')}
             </button>
             <button
               type="button"
@@ -245,7 +287,7 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
               disabled={signOutBusy}
               className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
             >
-              {signOutBusy ? 'Logging out…' : 'Log out'}
+              {signOutBusy ? t('app.signOut.busy') : t('app.logout')}
             </button>
           </div>
         </div>
@@ -254,7 +296,8 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
   );
 }
 
-export function App() {
+function AppContent() {
+  const { t } = useI18n();
   // `undefined` means the initial session restore is still in flight.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
@@ -300,7 +343,7 @@ export function App() {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
-          Checking your session…
+          {t('app.loadingSession')}
         </p>
       </div>
     );
@@ -315,4 +358,12 @@ export function App() {
   }
 
   return <AuthenticatedApp session={session} />;
+}
+
+export function App() {
+  return (
+    <I18nProvider>
+      <AppContent />
+    </I18nProvider>
+  );
 }

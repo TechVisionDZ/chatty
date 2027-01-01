@@ -1,5 +1,7 @@
 export type PostVisibility = 'public' | 'followers' | 'private' | 'community';
 
+export type PublishingIdentityType = 'profile' | 'page' | 'group';
+
 export const REACTION_TYPES = [
   { type: 'like', emoji: '👍', label: 'Like' },
   { type: 'love', emoji: '❤️', label: 'Love' },
@@ -55,7 +57,12 @@ export interface PollOption {
 
 export interface Post {
   readonly id: string;
+  /** Publishing identity id: profile id for personal posts, Page id or Group id. */
   readonly author_id: string;
+  /** Authenticated account that performed the action (may be null for anonymous posts). */
+  readonly actor_id?: string | null;
+  readonly publishing_identity_type?: PublishingIdentityType;
+  readonly publishing_identity_id?: string | null;
   readonly content: string;
   readonly visibility: PostVisibility;
   readonly community_id: string | null;
@@ -92,6 +99,9 @@ export interface CommentItem {
   readonly id: string;
   readonly post_id: string;
   readonly author_id: string;
+  readonly actor_id?: string | null;
+  readonly publishing_identity_type?: PublishingIdentityType;
+  readonly publishing_identity_id?: string | null;
   readonly parent_id: string | null;
   readonly content: string;
   readonly likes_count: number;

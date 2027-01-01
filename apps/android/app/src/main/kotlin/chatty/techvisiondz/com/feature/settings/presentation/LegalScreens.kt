@@ -272,7 +272,8 @@ fun PermissionsScreen(onBack: () -> Unit) {
                 title = "Notifications",
                 status = if (notificationsGranted) "Granted" else "Not granted",
                 explanation = "Needed to show Chatty alerts for messages, comments, reactions and " +
-                    "followers. Chatty does not request it at startup.",
+                    "followers. Chatty does not request it at startup. Push alerts are delivered " +
+                    "through Firebase Cloud Messaging once Firebase is configured.",
                 actionLabel = if (notificationsGranted) "Granted" else "Allow notifications",
                 actionEnabled = !notificationsGranted,
                 onAction = {

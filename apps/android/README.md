@@ -62,7 +62,11 @@ against the hosted project.
 `feature/home` (`HomeRoute`, `HomeScreen`, `HomeViewModel`, `GetFoundationSnapshotUseCase`) and its
 two unit tests remain from the foundation step. `MainActivity` no longer opens `HomeRoute`.
 
-## Not yet implemented
+## Firebase push setup
 
-Feed, posts, comments, stories, messaging, communities, notifications, settings, moderation/admin,
-media uploads, push notifications, and deep links. The web client is the feature reference.
+Push notifications use Firebase Cloud Messaging. Place the owner-supplied, git-ignored
+`apps/android/app/google-services.json` file in the app module to enable it; without that file the
+build still succeeds and push stays disabled. Notification channels, token registration/refresh,
+deep links and notification permission handling are implemented. See
+[`docs/FIREBASE_SETUP.md`](../../docs/FIREBASE_SETUP.md) for the complete manual checklist. End-to-end
+delivery has not been tested yet because no Firebase configuration exists in the repository.

@@ -20,6 +20,8 @@ GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
 CREATE TABLE auth.users (
     id UUID PRIMARY KEY,
     email TEXT,
+    phone TEXT,
+    banned_until TIMESTAMPTZ,
     raw_user_meta_data JSONB DEFAULT '{}'::jsonb
 );
 

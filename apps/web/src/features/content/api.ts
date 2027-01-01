@@ -10,6 +10,7 @@ import type {
   Post,
   PostMedia,
   PostVisibility,
+  PublishingIdentityType,
   ReactionSummary,
   ReactionType,
   TrendingTag,
@@ -27,7 +28,17 @@ function throwIfError(error: PostgrestErrorLike | null): void {
 
 interface PostRow {
   readonly id: string;
-  readonly author_id: string;
+  readonly author_id: string | null;
+  readonly actor_id?: string | null;
+  readonly publishing_identity_type?: PublishingIdentityType | null;
+  readonly publishing_identity_id?: string | null;
+  readonly author_username?: string | null;
+  readonly author_display_name?: string | null;
+  readonly author_avatar_url?: string | null;
+  readonly author_verified?: boolean | null;
+  readonly author_is_private?: boolean | null;
+  readonly author_is_vip?: boolean | null;
+  readonly author_vip_title?: string | null;
   readonly content: string;
   readonly visibility: PostVisibility;
   readonly community_id: string | null;
@@ -66,6 +77,13 @@ interface CommentRow {
   readonly id: string;
   readonly post_id: string;
   readonly author_id: string;
+  readonly actor_id?: string | null;
+  readonly publishing_identity_type?: PublishingIdentityType | null;
+  readonly publishing_identity_id?: string | null;
+  readonly author_username?: string | null;
+  readonly author_display_name?: string | null;
+  readonly author_avatar_url?: string | null;
+  readonly author_verified?: boolean | null;
   readonly parent_id: string | null;
   readonly content: string;
   readonly likes_count: number;
@@ -94,19 +112,42 @@ function fallbackAuthor(id: string): AuthorSummary {
   };
 }
 
-function toAuthor(row: ProfileRow | undefined, id: string): AuthorSummary {
-  if (!row) {
+function identityTypeOf(row: {
+  readonly publishing_identity_type?: PublishingIdentityType | null;
+  readonly page_id?: string | null;
+  readonly community_id?: string | null;
+}): PublishingIdentityType {
+  if (row.publishing_identity_type) {
+    return row.publishing_identity_type;
+  }
+  if ('page_id' in row && row.page_id) {
+    return 'page';
+  }
+  if (row.community_id) {
+    return 'group';
+  }
+  return 'profile';
+}
+
+function authorFromIdentityRow(
+  row: PostRow | CommentRow,
+  profiles: ReadonlyMap<string, ProfileRow>,
+): AuthorSummary {
+  const id = row.publishing_identity_id ?? row.author_id ?? '';
+  const profile = id ? profiles.get(id) : undefined;
+  const displayName = row.author_display_name ?? profile?.display_name;
+  if (!displayName) {
     return fallbackAuthor(id);
   }
   return {
-    id: row.id,
-    username: row.username,
-    display_name: row.display_name,
-    avatar_url: row.avatar_url,
-    verified: Boolean(row.verified),
-    is_private: Boolean(row.is_private),
-    is_vip: Boolean(row.is_vip),
-    vip_title: row.vip_title ?? null,
+    id,
+    username: row.author_username ?? profile?.username ?? 'unknown',
+    display_name: displayName,
+    avatar_url: row.author_avatar_url ?? profile?.avatar_url ?? null,
+    verified: Boolean(row.author_verified ?? profile?.verified),
+    is_private: Boolean(('author_is_private' in row ? row.author_is_private : undefined) ?? profile?.is_private),
+    is_vip: Boolean(('author_is_vip' in row ? row.author_is_vip : undefined) ?? profile?.is_vip),
+    vip_title: ('author_vip_title' in row ? row.author_vip_title : undefined) ?? profile?.vip_title ?? null,
   };
 }
 
@@ -230,7 +271,10 @@ function basePost(
 ): Post {
   return {
     id: row.id,
-    author_id: row.author_id,
+    author_id: row.author_id ?? '',
+    actor_id: row.actor_id ?? (identityTypeOf(row) === 'profile' ? (row.author_id ?? null) : null),
+    publishing_identity_type: identityTypeOf(row),
+    publishing_identity_id: row.publishing_identity_id ?? row.author_id ?? null,
     content: row.content,
     visibility: row.visibility,
     community_id: row.community_id,
@@ -298,8 +342,11 @@ export async function hydratePosts(
   const allRows = [...rows, ...referencedRows];
   const allIds = [...new Set(allRows.map((row) => row.id))];
 
+  const profileIds = allRows
+    .filter((row) => identityTypeOf(row) === 'profile' && row.author_id)
+    .map((row) => row.author_id as string);
   const [profiles, mediaResult, pollResult, viewer] = await Promise.all([
-    fetchProfileMap(allRows.map((row) => row.author_id)),
+    fetchProfileMap(profileIds),
     supabase.from('post_media').select('*').in('post_id', allIds).order('position'),
     supabase.from('poll_options').select('*').in('post_id', allIds).order('position'),
     fetchViewerState(allIds, viewerId),
@@ -326,7 +373,7 @@ export async function hydratePosts(
       row.id,
       basePost(
         row,
-        toAuthor(profiles.get(row.author_id), row.author_id),
+        authorFromIdentityRow(row, profiles),
         mediaByPost.get(row.id) ?? [],
         pollByPost.get(row.id) ?? [],
         viewer,
@@ -698,11 +745,7 @@ export async function fetchComments(
   postId: string,
   viewerId: string | null,
 ): Promise<CommentItem[]> {
-  const { data, error } = await supabase
-    .from('comments')
-    .select('*')
-    .eq('post_id', postId)
-    .order('created_at', { ascending: true });
+  const { data, error } = await supabase.rpc('get_post_comments', { p_post_id: postId });
   throwIfError(error);
   const rows = (data ?? []) as unknown as CommentRow[];
   if (rows.length === 0) {
@@ -710,8 +753,11 @@ export async function fetchComments(
   }
 
   const ids = rows.map((row) => row.id);
+  const profileIds = rows
+    .filter((row) => identityTypeOf(row) === 'profile' && row.author_id)
+    .map((row) => row.author_id);
   const [profiles, likesResult] = await Promise.all([
-    fetchProfileMapSafe(rows.map((row) => row.author_id)),
+    fetchProfileMapSafe(profileIds),
     viewerId
       ? supabase
           .from('comment_likes')
@@ -725,25 +771,33 @@ export async function fetchComments(
     ((likesResult.data ?? []) as unknown as { comment_id: string }[]).map((row) => row.comment_id),
   );
 
-  return rows.map((row) => ({
-    id: row.id,
-    post_id: row.post_id,
-    author_id: row.author_id,
-    parent_id: row.parent_id,
-    content: row.content,
-    likes_count: row.likes_count,
-    is_hidden: row.is_hidden,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-    edited_at: row.edited_at,
-    author: toAuthor(profiles.get(row.author_id), row.author_id),
-    liked: likedIds.has(row.id),
-  }));
+  return rows.map((row) => {
+    const actorId = row.actor_id ?? row.author_id;
+    const identityType = identityTypeOf(row);
+    const identityId = row.publishing_identity_id ?? row.author_id;
+    return {
+      id: row.id,
+      post_id: row.post_id,
+      author_id: identityId,
+      actor_id: actorId,
+      publishing_identity_type: identityType,
+      publishing_identity_id: identityId,
+      parent_id: row.parent_id,
+      content: row.content,
+      likes_count: row.likes_count,
+      is_hidden: row.is_hidden,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      edited_at: row.edited_at,
+      author: authorFromIdentityRow(row, profiles),
+      liked: likedIds.has(row.id),
+    };
+  });
 }
 
 export async function addComment(
   postId: string,
-  authorId: string,
+  _authorId: string,
   content: string,
   parentId: string | null = null,
 ): Promise<void> {
@@ -751,11 +805,10 @@ export async function addComment(
   if (!trimmed) {
     throw new Error('Comment cannot be empty.');
   }
-  const { error } = await supabase.from('comments').insert({
-    post_id: postId,
-    author_id: authorId,
-    parent_id: parentId,
-    content: trimmed,
+  const { error } = await supabase.rpc('create_comment', {
+    p_post_id: postId,
+    p_content: trimmed,
+    p_parent_id: parentId,
   });
   throwIfError(error);
 }

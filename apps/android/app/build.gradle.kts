@@ -6,6 +6,15 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Firebase is optional until the project owner supplies google-services.json.
+// The file is git-ignored and never committed. Without it the app still builds
+// and runs, with push disabled.
+val googleServicesJsonFile = file("google-services.json")
+val firebaseConfigured = googleServicesJsonFile.isFile
+if (firebaseConfigured) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val localProperties =
     Properties().apply {
         val file = rootProject.file("local.properties")
@@ -77,6 +86,7 @@ android {
         buildConfigField("String", "SUPABASE_URL", javaString(supabaseUrl))
         buildConfigField("String", "SUPABASE_ANON_KEY", javaString(supabaseAnonKey))
         buildConfigField("boolean", "SUPABASE_CONFIGURED", (supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()).toString())
+        buildConfigField("boolean", "FIREBASE_CONFIGURED", firebaseConfigured.toString())
     }
     signingConfigs {
         if (releaseSigningConfigured) {
@@ -129,6 +139,8 @@ kotlin {
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.ktor.client.android)

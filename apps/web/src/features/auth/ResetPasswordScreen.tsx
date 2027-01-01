@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BrandMark } from '@/components/ui/Brand';
 import { btnPrimary, btnSecondary, inputClass, labelClass } from '@/components/ui/styles';
+import { useI18n } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 
 interface ResetPasswordScreenProps {
@@ -9,6 +10,7 @@ interface ResetPasswordScreenProps {
 
 /** Shown after a password recovery email link opens Chatty on the Web. */
 export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone }) => {
+  const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -19,11 +21,11 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
     event.preventDefault();
     setError(null);
     if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
+      setError(t('auth.err.passwordShort'));
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError(t('auth.err.passwordMatch'));
       return;
     }
     setLoading(true);
@@ -36,7 +38,7 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
       setConfirmPassword('');
       setDone(true);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not update your password.');
+      setError(cause instanceof Error ? cause.message : t('reset.error'));
     } finally {
       setLoading(false);
     }
@@ -52,10 +54,8 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
       <div className="w-full max-w-md space-y-6 rounded-3xl border border-slate-200/80 bg-white/85 p-6 shadow-xl dark:border-slate-800/80 dark:bg-slate-900/80">
         <div className="flex flex-col items-center gap-2 text-center">
           <BrandMark className="h-12 w-12" />
-          <h1 className="text-xl font-semibold">Choose a new password</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Your recovery link is active. Enter a new password for your Chatty account.
-          </p>
+          <h1 className="text-xl font-semibold">{t('reset.title')}</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('reset.subtitle')}</p>
         </div>
 
         {done ? (
@@ -64,10 +64,10 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
               role="status"
               className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
             >
-              Your password has been updated.
+              {t('reset.updated')}
             </p>
             <button type="button" onClick={onDone} className={`${btnPrimary} w-full`}>
-              Continue to Chatty
+              {t('reset.continue')}
             </button>
           </div>
         ) : (
@@ -81,7 +81,7 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
               </p>
             )}
             <label className="block">
-              <span className={labelClass}>New password</span>
+              <span className={labelClass}>{t('reset.newPassword')}</span>
               <input
                 type="password"
                 autoComplete="new-password"
@@ -92,11 +92,11 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
                 className={inputClass}
               />
               <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-                At least 8 characters.
+                {t('reset.atLeast8')}
               </span>
             </label>
             <label className="block">
-              <span className={labelClass}>Confirm new password</span>
+              <span className={labelClass}>{t('reset.confirmPassword')}</span>
               <input
                 type="password"
                 autoComplete="new-password"
@@ -107,14 +107,14 @@ export const ResetPasswordScreen: React.FC<ResetPasswordScreenProps> = ({ onDone
               />
             </label>
             <button type="submit" disabled={loading} className={`${btnPrimary} w-full`}>
-              {loading ? 'Updating password…' : 'Update password'}
+              {loading ? t('reset.updating') : t('reset.update')}
             </button>
             <button
               type="button"
               onClick={() => void handleBackToSignIn()}
               className={`${btnSecondary} w-full`}
             >
-              Back to sign in
+              {t('reset.back')}
             </button>
           </form>
         )}

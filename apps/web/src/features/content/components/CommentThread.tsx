@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { Icon3D } from '@/components/ui/Icon3D';
 import { alertClass, btnPrimary, btnSecondary, inputClass } from '@/components/ui/styles';
 import { addComment, deleteComment, fetchComments, setCommentLike } from '@/features/content/api';
 import type { CommentItem } from '@/features/content/types';
 import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/moderation/api';
 import { errorMessage, formatRelativeTime } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
 
@@ -25,6 +27,18 @@ interface CommentNodeProps {
   readonly depth: number;
 }
 
+function commentIdentityRoute(comment: CommentItem): string {
+  const type = comment.publishing_identity_type ?? 'profile';
+  const id = comment.publishing_identity_id ?? comment.author_id ?? comment.author.id;
+  if (type === 'page') {
+    return `p/${id}`;
+  }
+  if (type === 'group') {
+    return `c/${id}`;
+  }
+  return `u/${id}`;
+}
+
 function CommentNode({
   comment,
   children,
@@ -34,10 +48,14 @@ function CommentNode({
   onRefresh,
   depth,
 }: CommentNodeProps) {
+  const { t, locale } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState<ReportReason>('spam');
+
+  const actorId = comment.actor_id ?? comment.author_id;
+  const isOwn = actorId === currentUserId || comment.author_id === currentUserId;
 
   const act = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -53,23 +71,31 @@ function CommentNode({
   };
 
   return (
-    <li className={depth > 0 ? 'ml-5 border-l border-slate-200 pl-4 dark:border-slate-800' : ''}>
+    <li className={depth > 0 ? 'ms-5 border-s border-slate-200 ps-4 dark:border-slate-800' : ''}>
       <div className="rounded-xl border border-slate-200/70 bg-white/70 p-3 dark:border-slate-800/70 dark:bg-slate-900/50">
         <div className="flex items-center gap-2 text-xs">
           <Avatar name={comment.author.display_name} url={comment.author.avatar_url} size="xs" />
           <button
             type="button"
-            onClick={() => navigate(`u/${comment.author.id}`)}
+            onClick={() => navigate(commentIdentityRoute(comment))}
             className="font-semibold text-slate-800 hover:underline dark:text-slate-100"
           >
             {comment.author.display_name}
           </button>
+          {comment.publishing_identity_type &&
+            comment.publishing_identity_type !== 'profile' && (
+              <span className="rounded-full border border-slate-300 px-1.5 py-0.5 text-[10px] text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                {t(`identity.${comment.publishing_identity_type}`)}
+              </span>
+            )}
           <span className="text-slate-500 dark:text-slate-400">@{comment.author.username}</span>
-          <span className="text-slate-400">· {formatRelativeTime(comment.created_at)}</span>
-          {comment.edited_at && <span className="text-slate-400">· edited</span>}
+          <span className="text-slate-400">
+            · {formatRelativeTime(comment.created_at, Date.now(), locale)}
+          </span>
+          {comment.edited_at && <span className="text-slate-400">· {t('post.edited')}</span>}
         </div>
         <p className="mt-2 text-sm whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-          {comment.is_hidden ? 'This comment was hidden by a moderator.' : comment.content}
+          {comment.is_hidden ? t('post.hiddenComment') : comment.content}
         </p>
         {error && (
           <p role="alert" className="mt-2 text-xs text-red-500">
@@ -81,41 +107,43 @@ function CommentNode({
             type="button"
             disabled={busy}
             aria-pressed={comment.liked}
+            aria-label={`${t('reaction.like')}: ${comment.likes_count}`}
             onClick={() =>
               void act(() => setCommentLike(comment.id, currentUserId, !comment.liked))
             }
-            className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
             {comment.liked ? '♥' : '♡'} {comment.likes_count}
           </button>
           <button
             type="button"
             onClick={() => onReply(comment)}
-            className="rounded-lg px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            Reply
+            <Icon3D name="comment" className="size-4" decorative />
+            {t('post.reply')}
           </button>
-          {comment.author_id === currentUserId && (
+          {isOwn && (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                if (window.confirm('Delete this comment?')) {
+                if (window.confirm(t('post.deleteCommentConfirm'))) {
                   void act(() => deleteComment(comment.id));
                 }
               }}
-              className="rounded-lg px-2 py-1 text-red-500 hover:bg-red-500/10 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-red-500 hover:bg-red-500/10 disabled:opacity-50"
             >
-              Delete
+              {t('post.delete')}
             </button>
           )}
-          {comment.author_id !== currentUserId && !reporting && (
+          {!isOwn && !reporting && (
             <button
               type="button"
               onClick={() => setReporting(true)}
-              className="rounded-lg px-2 py-1 hover:bg-red-500/10 hover:text-red-500"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-red-500/10 hover:text-red-500"
             >
-              Report
+              {t('post.report')}
             </button>
           )}
           {reporting && (
@@ -123,7 +151,7 @@ function CommentNode({
               <select
                 value={reason}
                 onChange={(event) => setReason(event.target.value as ReportReason)}
-                aria-label="Report reason"
+                aria-label={t('post.reportReason')}
                 className="rounded-md border border-slate-200 bg-white px-1 py-0.5 text-xs dark:border-slate-700 dark:bg-slate-900"
               >
                 {REPORT_REASONS.map((item) => (
@@ -143,10 +171,10 @@ function CommentNode({
                 }
                 className="rounded-lg bg-red-500/10 px-2 py-1 text-red-500 disabled:opacity-50"
               >
-                Send
+                {t('post.send')}
               </button>
               <button type="button" onClick={() => setReporting(false)} className="px-1">
-                Cancel
+                {t('post.cancel')}
               </button>
             </span>
           )}
@@ -173,6 +201,7 @@ function CommentNode({
 }
 
 export function CommentThread({ postId, currentUserId, onChanged }: CommentThreadProps) {
+  const { t } = useI18n();
   const [comments, setComments] = useState<readonly CommentItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -225,9 +254,9 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
   };
 
   return (
-    <section aria-label="Comments" className="space-y-4">
+    <section aria-label={t('post.comments')} className="space-y-4">
       <h2 className="text-lg font-semibold tracking-tight">
-        Comments {comments.length > 0 ? `(${comments.length})` : ''}
+        {t('post.comments')} {comments.length > 0 ? `(${comments.length})` : ''}
       </h2>
       {error && (
         <div role="alert" className={alertClass}>
@@ -236,7 +265,7 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
       )}
       <form onSubmit={(event) => void submit(event, null, content)} className="space-y-2">
         <label htmlFor={`comment-${postId}`} className="sr-only">
-          Add a comment
+          {t('post.addComment')}
         </label>
         <textarea
           id={`comment-${postId}`}
@@ -244,22 +273,20 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
           onChange={(event) => setContent(event.target.value)}
           rows={2}
           maxLength={1000}
-          placeholder="Write a comment…"
+          placeholder={t('post.addComment')}
           className={inputClass}
         />
         <button type="submit" disabled={busy || !content.trim()} className={btnPrimary}>
-          {busy ? 'Posting…' : 'Post comment'}
+          {busy ? t('post.posting') : t('post.postComment')}
         </button>
       </form>
 
       {loading ? (
         <p role="status" className="text-sm text-slate-500">
-          Loading comments…
+          {t('post.loadingComments')}
         </p>
       ) : comments.length === 0 ? (
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          No comments yet. Start the conversation.
-        </p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('post.noComments')}</p>
       ) : (
         <ul className="space-y-3">
           {roots.map((comment) => (
@@ -279,10 +306,10 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
               {replyTo?.id === comment.id && (
                 <form
                   onSubmit={(event) => void submit(event, comment.id, replyContent)}
-                  className="mt-2 ml-5 space-y-2"
+                  className="mt-2 ms-5 space-y-2"
                 >
                   <label htmlFor={`reply-${comment.id}`} className="sr-only">
-                    Reply to {comment.author.display_name}
+                    {t('post.replyTo', { name: comment.author.display_name })}
                   </label>
                   <textarea
                     id={`reply-${comment.id}`}
@@ -290,7 +317,7 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
                     onChange={(event) => setReplyContent(event.target.value)}
                     rows={2}
                     maxLength={1000}
-                    placeholder={`Reply to @${comment.author.username}…`}
+                    placeholder={t('post.replyPlaceholder', { username: comment.author.username })}
                     className={inputClass}
                   />
                   <div className="flex gap-2">
@@ -299,10 +326,10 @@ export function CommentThread({ postId, currentUserId, onChanged }: CommentThrea
                       disabled={busy || !replyContent.trim()}
                       className={btnPrimary}
                     >
-                      Post reply
+                      {t('post.postReply')}
                     </button>
                     <button type="button" onClick={() => setReplyTo(null)} className={btnSecondary}>
-                      Cancel
+                      {t('post.cancel')}
                     </button>
                   </div>
                 </form>

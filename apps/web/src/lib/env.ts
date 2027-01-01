@@ -9,12 +9,35 @@ export interface EnvSource {
   readonly VITE_SUPABASE_URL?: string | undefined;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string | undefined;
   readonly VITE_API_BASE_URL?: string | undefined;
+  readonly VITE_FIREBASE_API_KEY?: string | undefined;
+  readonly VITE_FIREBASE_AUTH_DOMAIN?: string | undefined;
+  readonly VITE_FIREBASE_PROJECT_ID?: string | undefined;
+  readonly VITE_FIREBASE_STORAGE_BUCKET?: string | undefined;
+  readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string | undefined;
+  readonly VITE_FIREBASE_APP_ID?: string | undefined;
+  readonly VITE_FIREBASE_VAPID_KEY?: string | undefined;
+}
+
+/**
+ * Public Firebase Web configuration. These values identify the Firebase
+ * project to the browser and are safe to ship in the bundle; the service
+ * account private key and FCM server credentials stay on the server.
+ */
+export interface FirebasePublicConfig {
+  readonly apiKey: string;
+  readonly authDomain: string;
+  readonly projectId: string;
+  readonly storageBucket: string | undefined;
+  readonly messagingSenderId: string;
+  readonly appId: string;
+  readonly vapidKey: string;
 }
 
 export interface PublicEnvironment {
   readonly supabaseUrl: string;
   readonly supabasePublishableKey: string;
   readonly apiBaseUrl: string | undefined;
+  readonly firebase?: FirebasePublicConfig;
 }
 
 const SECRET_KEY_PREFIX = 'sb_secret_';
@@ -41,6 +64,49 @@ function parseHttpUrl(name: string, value: string): string {
 function readOptionalUrl(name: string, value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? parseHttpUrl(name, trimmed) : undefined;
+}
+
+function readFirebaseConfig(source: EnvSource): FirebasePublicConfig | undefined {
+  const raw = {
+    VITE_FIREBASE_API_KEY: source.VITE_FIREBASE_API_KEY?.trim() ?? '',
+    VITE_FIREBASE_AUTH_DOMAIN: source.VITE_FIREBASE_AUTH_DOMAIN?.trim() ?? '',
+    VITE_FIREBASE_PROJECT_ID: source.VITE_FIREBASE_PROJECT_ID?.trim() ?? '',
+    VITE_FIREBASE_STORAGE_BUCKET: source.VITE_FIREBASE_STORAGE_BUCKET?.trim() ?? '',
+    VITE_FIREBASE_MESSAGING_SENDER_ID: source.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ?? '',
+    VITE_FIREBASE_APP_ID: source.VITE_FIREBASE_APP_ID?.trim() ?? '',
+    VITE_FIREBASE_VAPID_KEY: source.VITE_FIREBASE_VAPID_KEY?.trim() ?? '',
+  };
+
+  if (!Object.values(raw).some((value) => value.length > 0)) {
+    return undefined;
+  }
+
+  const required: (keyof typeof raw)[] = [
+    'VITE_FIREBASE_API_KEY',
+    'VITE_FIREBASE_AUTH_DOMAIN',
+    'VITE_FIREBASE_PROJECT_ID',
+    'VITE_FIREBASE_MESSAGING_SENDER_ID',
+    'VITE_FIREBASE_APP_ID',
+    'VITE_FIREBASE_VAPID_KEY',
+  ];
+  const missing = required.filter((key) => raw[key].length === 0);
+  if (missing.length > 0) {
+    throw new Error(
+      `Incomplete public Firebase configuration: ${missing.join(
+        ', ',
+      )}. Set every required VITE_FIREBASE_* value (all are public client values), or leave all Firebase values blank to disable push.`,
+    );
+  }
+
+  return Object.freeze({
+    apiKey: raw.VITE_FIREBASE_API_KEY,
+    authDomain: raw.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: raw.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: raw.VITE_FIREBASE_STORAGE_BUCKET || undefined,
+    messagingSenderId: raw.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: raw.VITE_FIREBASE_APP_ID,
+    vapidKey: raw.VITE_FIREBASE_VAPID_KEY,
+  });
 }
 
 function isServiceRoleJwt(token: string): boolean {
@@ -100,11 +166,13 @@ export function readPublicEnvironment(source: EnvSource): PublicEnvironment {
     );
   }
 
-  return Object.freeze({
+  const firebase = readFirebaseConfig(source);
+  const base = {
     supabaseUrl: parseHttpUrl('VITE_SUPABASE_URL', supabaseUrlValue),
     supabasePublishableKey: publishableKeyValue,
     apiBaseUrl: readOptionalUrl('VITE_API_BASE_URL', source.VITE_API_BASE_URL),
-  });
+  };
+  return Object.freeze(firebase ? { ...base, firebase } : base);
 }
 
 let cachedEnvironment: PublicEnvironment | undefined;
@@ -120,6 +188,13 @@ export function getPublicEnvironment(): PublicEnvironment {
     VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
     VITE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
     VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
+    VITE_FIREBASE_VAPID_KEY: import.meta.env.VITE_FIREBASE_VAPID_KEY,
   });
   return cachedEnvironment;
 }

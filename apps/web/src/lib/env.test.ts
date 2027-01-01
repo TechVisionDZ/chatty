@@ -113,4 +113,42 @@ describe('readPublicEnvironment', () => {
       }),
     ).toThrow('VITE_API_BASE_URL must be an absolute URL');
   });
+
+  it('omits Firebase configuration when no public Firebase values are set', () => {
+    const env = readPublicEnvironment(validSource);
+    expect(env.firebase).toBeUndefined();
+  });
+
+  it('accepts a complete public Firebase configuration', () => {
+    const env = readPublicEnvironment({
+      ...validSource,
+      VITE_FIREBASE_API_KEY: ' public-api-key ',
+      VITE_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
+      VITE_FIREBASE_PROJECT_ID: 'example-project',
+      VITE_FIREBASE_STORAGE_BUCKET: 'example-project.appspot.com',
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '1234567890',
+      VITE_FIREBASE_APP_ID: '1:1234567890:web:abcdef',
+      VITE_FIREBASE_VAPID_KEY: 'public-vapid-key',
+    });
+    expect(env.firebase).toEqual({
+      apiKey: 'public-api-key',
+      authDomain: 'example.firebaseapp.com',
+      projectId: 'example-project',
+      storageBucket: 'example-project.appspot.com',
+      messagingSenderId: '1234567890',
+      appId: '1:1234567890:web:abcdef',
+      vapidKey: 'public-vapid-key',
+    });
+  });
+
+  it('rejects partial Firebase configuration with the missing variable names', () => {
+    expect(() =>
+      readPublicEnvironment({
+        ...validSource,
+        VITE_FIREBASE_API_KEY: 'public-api-key',
+      }),
+    ).toThrow(
+      'Incomplete public Firebase configuration: VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_APP_ID, VITE_FIREBASE_VAPID_KEY',
+    );
+  });
 });

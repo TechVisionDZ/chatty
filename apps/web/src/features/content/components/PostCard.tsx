@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ShareToChatButton } from '@/components/ShareToChatButton';
 import { Avatar } from '@/components/ui/Avatar';
 import { VipBadge, VerifiedMark } from '@/components/ui/Brand';
+import { Icon3D } from '@/components/ui/Icon3D';
 import { Modal } from '@/components/ui/Modal';
 import { alertClass, btnPrimary, btnSecondary, inputClass } from '@/components/ui/styles';
 import { listMyCommunities, type CommunitySummary } from '@/features/communities/api';
@@ -22,6 +23,7 @@ import {
   EMPTY_POST_INPUT,
   REACTION_TYPES,
   type Post,
+  type PublishingIdentityType,
   type ReactionType,
 } from '@/features/content/types';
 import { fetchMyPages, type PageRecord } from '@/features/pages/api';
@@ -29,6 +31,7 @@ import { fetchMyRoles } from '@/features/profile/api';
 import { REPORT_REASONS, reportContent, type ReportReason } from '@/features/moderation/api';
 import { recordContentFeedback, type FeedbackType } from '@/features/recommendations/api';
 import { errorMessage, formatCount, formatRelativeTime } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 
 import { HashtagText } from './HashtagText';
@@ -43,6 +46,28 @@ interface PostCardProps {
   readonly onFeedback?: ((post: Post, feedback: FeedbackType) => void) | undefined;
 }
 
+function identityTypeOf(post: Post): PublishingIdentityType {
+  if (post.publishing_identity_type) {
+    return post.publishing_identity_type;
+  }
+  if (post.community_id) {
+    return 'group';
+  }
+  return 'profile';
+}
+
+function identityRoute(post: Post): string {
+  const type = identityTypeOf(post);
+  const id = post.publishing_identity_id ?? post.author_id ?? post.author.id;
+  if (type === 'page') {
+    return `p/${id}`;
+  }
+  if (type === 'group') {
+    return `c/${id}`;
+  }
+  return `u/${id}`;
+}
+
 function PostBody({
   post,
   currentUserId,
@@ -52,6 +77,7 @@ function PostBody({
   reason,
   onFeedback,
 }: PostCardProps) {
+  const { t, locale } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -68,7 +94,11 @@ function PostBody({
   const [sharePageId, setSharePageId] = useState('');
   const [shareCommunityId, setShareCommunityId] = useState('');
 
-  const isOwn = post.author_id === currentUserId || Boolean(canManage);
+  const identityType = identityTypeOf(post);
+  const actorId =
+    post.actor_id ?? (identityType === 'profile' ? post.author_id : null);
+  const isOwn =
+    actorId === currentUserId || post.author_id === currentUserId || Boolean(canManage);
   const [canModerate, setCanModerate] = useState(false);
   const [revealedAuthor, setRevealedAuthor] = useState<{
     author_id: string;
@@ -120,7 +150,7 @@ function PostBody({
     void run('share', async () => {
       await createPost({ ...EMPTY_POST_INPUT, visibility: 'public', quotedPostId: post.id });
       await recordPostShare(post.id, currentUserId, 'feed', null);
-      setShareNotice('Shared to your feed.');
+      setShareNotice(t('post.share.feedDone'));
     });
   };
 
@@ -136,7 +166,7 @@ function PostBody({
         quotedPostId: post.id,
       });
       await recordPostShare(post.id, currentUserId, 'community', shareCommunityId);
-      setShareNotice('Shared to the community.');
+      setShareNotice(t('post.share.communityDone'));
     });
   };
 
@@ -146,7 +176,7 @@ function PostBody({
     }
     void run('share', async () => {
       await recordPostShare(post.id, currentUserId, 'page', sharePageId);
-      setShareNotice('Shared to the page.');
+      setShareNotice(t('post.share.pageDone'));
     });
   };
 
@@ -155,7 +185,7 @@ function PostBody({
     try {
       await navigator.clipboard.writeText(url);
       await recordPostShare(post.id, currentUserId, 'link', null);
-      setShareNotice('Link copied.');
+      setShareNotice(t('post.share.copied'));
     } catch {
       setShareNotice(url);
     }
@@ -170,14 +200,14 @@ function PostBody({
       await recordContentFeedback({
         feedback,
         postId: feedback === 'hide_author' ? null : post.id,
-        authorId: feedback === 'hide_author' ? post.author.id : null,
+        authorId: feedback === 'hide_author' ? (actorId ?? post.author.id) : null,
       });
       setReportNotice(
         feedback === 'hide_author'
-          ? 'You will see fewer posts from this account.'
+          ? t('post.feedback.hideAuthor')
           : feedback === 'hide_topic'
-            ? 'You will see fewer posts on this topic.'
-            : 'Feedback saved. Your feed will adjust.',
+            ? t('post.feedback.hideTopic')
+            : t('post.feedback.saved'),
       );
       onFeedback?.(post, feedback);
       await onChanged();
@@ -209,7 +239,7 @@ function PostBody({
   const handleVote = (optionId: string) => run('poll', () => votePoll(optionId));
 
   const handleDelete = () => {
-    if (!window.confirm('Delete this post permanently?')) {
+    if (!window.confirm(t('post.deleteConfirm'))) {
       return;
     }
     void run('delete', () => deletePost(post.id));
@@ -219,7 +249,7 @@ function PostBody({
     event.preventDefault();
     const trimmed = editText.trim();
     if (!trimmed) {
-      setError('Post content cannot be empty.');
+      setError(t('post.deleteEmpty'));
       return;
     }
     await run('edit', () => updatePostContent(post.id, trimmed));
@@ -233,7 +263,7 @@ function PostBody({
     try {
       await reportContent('post', post.id, reportReason, reportDetails);
       setReportOpen(false);
-      setReportNotice('Thanks — our moderation team will review this post.');
+      setReportNotice(t('post.report.thanks'));
       setReportDetails('');
     } catch (cause: unknown) {
       setError(errorMessage(cause));
@@ -245,22 +275,24 @@ function PostBody({
   const totalVotes = post.poll.reduce((sum, option) => sum + option.votes_count, 0);
 
   const isAnonymous = post.is_anonymous;
+  const profileLabel = t('post.viewProfile', { username: post.author.username });
+  const identityKey = `identity.${identityType}`;
 
   return (
     <article className="space-y-3">
       <header className="flex items-start gap-3">
         {isAnonymous ? (
           <span
-            aria-label="Anonymous member"
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-200 text-base dark:bg-slate-700"
+            aria-label={t('post.anonymous')}
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-200 dark:bg-slate-700"
           >
-            🕶️
+            <Icon3D name="anonymous" className="size-6" decorative />
           </span>
         ) : (
           <button
             type="button"
-            onClick={() => navigate(`u/${post.author.id}`)}
-            aria-label={`View @${post.author.username}'s profile`}
+            onClick={() => navigate(identityRoute(post))}
+            aria-label={profileLabel}
             className="rounded-full"
           >
             <Avatar name={post.author.display_name} url={post.author.avatar_url} size="sm" />
@@ -271,19 +303,19 @@ function PostBody({
             {isAnonymous ? (
               <>
                 <span className="truncate font-semibold text-slate-700 dark:text-slate-200">
-                  Anonymous member
+                  {t('post.anonymous')}
                 </span>
                 {canModerate && !revealedAuthor && (
                   <button
                     type="button"
-                    className="text-xs text-electric-blue-600 hover:underline"
+                    className="text-electric-blue-600 text-xs hover:underline"
                     onClick={() =>
                       void revealAnonymousAuthor(post.id)
                         .then((author) => setRevealedAuthor(author))
                         .catch((cause) => setError(errorMessage(cause)))
                     }
                   >
-                    Reveal author
+                    {t('post.revealAuthor')}
                   </button>
                 )}
                 {revealedAuthor && (
@@ -296,11 +328,16 @@ function PostBody({
               <>
                 <button
                   type="button"
-                  onClick={() => navigate(`u/${post.author.id}`)}
+                  onClick={() => navigate(identityRoute(post))}
                   className="truncate font-semibold text-slate-900 hover:underline dark:text-white"
                 >
                   {post.author.display_name}
                 </button>
+                {identityType !== 'profile' && (
+                  <span className="rounded-full border border-slate-300 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    {t(identityKey)}
+                  </span>
+                )}
                 {post.author.is_vip ? <VipBadge /> : post.author.verified && <VerifiedMark />}
                 <span className="truncate text-slate-500 dark:text-slate-400">
                   @{post.author.username}
@@ -312,30 +349,36 @@ function PostBody({
             </span>
             <time
               dateTime={post.created_at}
-              title={new Date(post.created_at).toLocaleString()}
+              title={new Date(post.created_at).toLocaleString(locale)}
               className="text-xs text-slate-500 dark:text-slate-400"
             >
-              {formatRelativeTime(post.created_at)}
+              {formatRelativeTime(post.created_at, Date.now(), locale)}
             </time>
             {post.edited_at && (
               <span
                 className="text-xs text-slate-400"
-                title={new Date(post.edited_at).toLocaleString()}
+                title={new Date(post.edited_at).toLocaleString(locale)}
               >
-                · edited
+                · {t('post.edited')}
               </span>
             )}
             {post.visibility !== 'public' && (
               <span className="rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-medium tracking-wide text-slate-500 uppercase dark:border-slate-700 dark:text-slate-400">
-                {post.visibility}
+                {t(`post.visibility.${post.visibility}`)}
               </span>
             )}
           </div>
           {post.location && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">📍 {post.location}</p>
+            <p className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+              <Icon3D name="location" className="size-4" decorative />
+              {post.location}
+            </p>
           )}
           {reason && (
-            <p className="text-xs text-electric-blue-600 dark:text-ice-cyan-400">✨ {reason}</p>
+            <p className="text-electric-blue-600 dark:text-ice-cyan-400 flex items-center gap-1 text-xs">
+              <Icon3D name="tune" className="size-4" decorative />
+              {reason}
+            </p>
           )}
         </div>
         {isOwn && !editing && (
@@ -345,9 +388,9 @@ function PostBody({
                 type="button"
                 onClick={() => void handleRestore()}
                 disabled={Boolean(busy)}
-                className="rounded-lg px-2 py-1 text-xs text-electric-blue-600 hover:bg-electric-blue-500/10 disabled:opacity-40"
+                className="text-electric-blue-600 hover:bg-electric-blue-500/10 rounded-lg px-2 py-1 text-xs disabled:opacity-40"
               >
-                Restore
+                {t('post.restore')}
               </button>
             ) : (
               <>
@@ -360,7 +403,7 @@ function PostBody({
                   disabled={Boolean(busy) || post.repost_of !== null}
                   className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
                 >
-                  Edit
+                  {t('post.edit')}
                 </button>
                 <button
                   type="button"
@@ -368,7 +411,7 @@ function PostBody({
                   disabled={Boolean(busy)}
                   className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
                 >
-                  Hide
+                  {t('post.hide')}
                 </button>
                 <button
                   type="button"
@@ -376,7 +419,7 @@ function PostBody({
                   disabled={Boolean(busy)}
                   className="rounded-lg px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800"
                 >
-                  Archive
+                  {t('post.archive')}
                 </button>
               </>
             )}
@@ -386,7 +429,7 @@ function PostBody({
               disabled={Boolean(busy)}
               className="rounded-lg px-2 py-1 text-xs text-red-500 hover:bg-red-500/10 disabled:opacity-40"
             >
-              Delete
+              {t('post.delete')}
             </button>
           </div>
         )}
@@ -418,15 +461,15 @@ function PostBody({
             onChange={(event) => setEditText(event.target.value)}
             rows={3}
             maxLength={2000}
-            aria-label="Edit post content"
+            aria-label={t('post.editAria')}
             className={inputClass}
           />
           <div className="flex gap-2">
             <button type="submit" disabled={busy !== null} className={btnPrimary}>
-              {busy === 'edit' ? 'Saving…' : 'Save changes'}
+              {busy === 'edit' ? t('post.saving') : t('post.saveChanges')}
             </button>
             <button type="button" onClick={() => setEditing(false)} className={btnSecondary}>
-              Cancel
+              {t('post.cancel')}
             </button>
           </div>
         </form>
@@ -460,7 +503,7 @@ function PostBody({
               <img
                 key={item.id}
                 src={item.url}
-                alt={item.alt_text ?? 'Post attachment'}
+                alt={item.alt_text ?? t('post.attachment')}
                 loading="lazy"
                 className="max-h-[480px] w-full object-cover"
               />
@@ -471,7 +514,7 @@ function PostBody({
 
       {post.poll.length > 0 && (
         <fieldset className="space-y-2">
-          <legend className="sr-only">Poll</legend>
+          <legend className="sr-only">{t('post.poll')}</legend>
           {post.poll.map((option) => {
             const percent =
               totalVotes > 0 ? Math.round((option.votes_count / totalVotes) * 100) : 0;
@@ -485,13 +528,13 @@ function PostBody({
                 aria-pressed={chosen}
                 className={
                   chosen
-                    ? 'relative w-full overflow-hidden rounded-lg border border-electric-blue-500 px-3 py-2 text-left text-sm'
-                    : 'relative w-full overflow-hidden rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:border-electric-blue-500/60 dark:border-slate-700'
+                    ? 'relative w-full overflow-hidden rounded-lg border border-electric-blue-500 px-3 py-2 text-start text-sm'
+                    : 'relative w-full overflow-hidden rounded-lg border border-slate-200 px-3 py-2 text-start text-sm hover:border-electric-blue-500/60 dark:border-slate-700'
                 }
               >
                 <span
                   aria-hidden="true"
-                  className="absolute inset-y-0 left-0 bg-electric-blue-500/10"
+                  className="bg-electric-blue-500/10 absolute inset-y-0 start-0"
                   style={{ width: `${percent}%` }}
                 />
                 <span className="relative flex justify-between gap-3">
@@ -505,8 +548,10 @@ function PostBody({
             );
           })}
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {formatCount(totalVotes)} {totalVotes === 1 ? 'vote' : 'votes'} · click an option to
-            vote or change your vote
+            {t(totalVotes === 1 ? 'post.vote.one' : 'post.vote.other', {
+              count: formatCount(totalVotes),
+            })}{' '}
+            · {t('post.poll.hint')}
           </p>
         </fieldset>
       )}
@@ -516,7 +561,7 @@ function PostBody({
           href={post.link_url}
           target="_blank"
           rel="noopener noreferrer nofollow"
-          className="block overflow-hidden rounded-xl border border-slate-200 transition-colors hover:border-electric-blue-500/50 dark:border-slate-700"
+          className="hover:border-electric-blue-500/50 block overflow-hidden rounded-xl border border-slate-200 transition-colors dark:border-slate-700"
         >
           {post.link_image && (
             <img
@@ -533,7 +578,7 @@ function PostBody({
                 {post.link_description}
               </span>
             )}
-            <span className="block truncate text-xs text-electric-blue-600 dark:text-ice-cyan-400">
+            <span className="text-electric-blue-600 dark:text-ice-cyan-400 block truncate text-xs">
               {post.link_url}
             </span>
           </span>
@@ -546,7 +591,7 @@ function PostBody({
             <QuotedPreview post={post.quoted} />
           ) : (
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Quoted post is no longer available.
+              {t('post.quotedUnavailable')}
             </p>
           )}
         </div>
@@ -559,54 +604,60 @@ function PostBody({
             onClick={() => setReactionOpen((value) => !value)}
             disabled={busy !== null}
             aria-expanded={reactionOpen}
-            aria-label="React to post"
+            aria-label={t('post.reactTo')}
             className={
               post.myReaction
-                ? 'rounded-lg px-2.5 py-1.5 font-medium text-electric-blue-600 hover:bg-electric-blue-500/10 dark:text-ice-cyan-400'
-                : 'rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
+                ? 'text-electric-blue-600 hover:bg-electric-blue-500/10 dark:text-ice-cyan-400 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium'
+                : 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
             }
           >
-            {post.myReaction
-              ? REACTION_TYPES.find((item) => item.type === post.myReaction)?.emoji
-              : '😊'}{' '}
-            React
+            <Icon3D
+              name="react"
+              className="size-5"
+              title={t(`reaction.${post.myReaction ?? 'like'}`)}
+            />
+            {post.myReaction ? t(`reaction.${post.myReaction}`) : t('post.react')}
           </button>
           {reactionOpen && (
             <div
               role="menu"
-              aria-label="Reaction picker"
-              className="absolute bottom-full left-0 z-20 mb-1 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+              aria-label={t('post.reactionPicker')}
+              className="absolute start-0 bottom-full z-20 mb-1 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
             >
-              {REACTION_TYPES.map((item) => (
-                <button
-                  key={item.type}
-                  type="button"
-                  role="menuitem"
-                  title={item.label}
-                  aria-label={`React with ${item.label}`}
-                  aria-pressed={post.myReaction === item.type}
-                  onClick={() => react(item.type)}
-                  className={
-                    post.myReaction === item.type
-                      ? 'rounded-lg bg-electric-blue-500/15 p-1.5 text-base'
-                      : 'rounded-lg p-1.5 text-base hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }
-                >
-                  {item.emoji}
-                </button>
-              ))}
+              {REACTION_TYPES.map((item) => {
+                const label = t(`reaction.${item.type}`);
+                return (
+                  <button
+                    key={item.type}
+                    type="button"
+                    role="menuitem"
+                    title={label}
+                    aria-label={t('post.reactWith', { label })}
+                    aria-pressed={post.myReaction === item.type}
+                    onClick={() => react(item.type)}
+                    className={
+                      post.myReaction === item.type
+                        ? 'bg-electric-blue-500/15 rounded-lg p-1.5 text-base'
+                        : 'rounded-lg p-1.5 text-base hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }
+                  >
+                    {item.emoji}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
         {post.reactions.map((reaction) => {
           const meta = REACTION_TYPES.find((item) => item.type === reaction.type);
+          const label = t(`reaction.${reaction.type}`);
           return (
             <button
               key={reaction.type}
               type="button"
               onClick={() => react(reaction.type)}
-              aria-label={`${meta?.label ?? reaction.type}: ${reaction.count}`}
-              className="rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label={t('post.reactionAria', { label, count: reaction.count })}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               {meta?.emoji} {formatCount(reaction.count)}
             </button>
@@ -615,40 +666,41 @@ function PostBody({
         <button
           type="button"
           onClick={() => navigate(`post/${post.id}`)}
-          aria-label="View comments"
-          className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+          aria-label={t('post.viewComments')}
+          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
-          💬 {formatCount(post.comments_count)}
+          <Icon3D name="comment" className="size-5" decorative /> {formatCount(post.comments_count)}
         </button>
         {!post.repost_of && (
           <button
             type="button"
             onClick={handleRepost}
             disabled={busy !== null}
-            aria-label="Repost"
-            className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+            aria-label={t('post.repost')}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
-            🔁 {formatCount(post.reposts_count)}
+            <Icon3D name="repost" className="size-5" decorative /> {formatCount(post.reposts_count)}
           </button>
         )}
         {onQuote && !post.repost_of && (
           <button
             type="button"
             onClick={() => onQuote(post)}
-            aria-label="Quote post"
-            className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label={t('post.quote')}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            ❝ Quote
+            <Icon3D name="quote" className="size-5" decorative /> {t('post.quote')}
           </button>
         )}
         {!post.repost_of && (
           <button
             type="button"
             onClick={openShare}
-            aria-label="Share post"
-            className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label={t('post.sharePost')}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            📤 Share {post.shares_count > 0 ? formatCount(post.shares_count) : ''}
+            <Icon3D name="share" className="size-5" decorative /> {t('post.share')}{' '}
+            {post.shares_count > 0 ? formatCount(post.shares_count) : ''}
           </button>
         )}
         <button
@@ -656,14 +708,15 @@ function PostBody({
           onClick={() => void handleBookmark()}
           disabled={busy !== null}
           aria-pressed={post.bookmarked}
-          aria-label={post.bookmarked ? 'Remove bookmark' : 'Bookmark post'}
+          aria-label={post.bookmarked ? t('post.removeBookmark') : t('post.bookmarkPost')}
           className={
             post.bookmarked
-              ? 'rounded-lg px-2.5 py-1.5 font-medium text-electric-blue-600 hover:bg-electric-blue-500/10 dark:text-ice-cyan-400'
-              : 'rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
+              ? 'text-electric-blue-600 hover:bg-electric-blue-500/10 dark:text-ice-cyan-400 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium'
+              : 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800'
           }
         >
-          🔖 {post.bookmarked ? 'Saved' : 'Save'}
+          <Icon3D name="bookmark" className="size-5" decorative />{' '}
+          {post.bookmarked ? t('post.saved') : t('post.save')}
         </button>
         {post.repost_of && (
           <button
@@ -671,16 +724,16 @@ function PostBody({
             onClick={() => navigate(`post/${post.repost_of ?? post.id}`)}
             className="rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
-            View original
+            {t('post.viewOriginal')}
           </button>
         )}
         {!isOwn && (
           <button
             type="button"
             onClick={() => setReportOpen(true)}
-            className="ml-auto rounded-lg px-2.5 py-1.5 hover:bg-red-500/10 hover:text-red-500"
+            className="ms-auto inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 hover:bg-red-500/10 hover:text-red-500"
           >
-            Report
+            <Icon3D name="report" className="size-5" decorative /> {t('post.report')}
           </button>
         )}
       </footer>
@@ -689,16 +742,19 @@ function PostBody({
         <div
           className="flex flex-wrap items-center gap-1 border-t border-slate-200/70 pt-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400"
           role="group"
-          aria-label="Tune your feed"
+          aria-label={t('post.tuneFeed')}
         >
-          <span className="mr-1 font-medium">Tune feed:</span>
+          <span className="me-1 inline-flex items-center gap-1 font-medium">
+            <Icon3D name="tune" className="size-4" decorative />
+            {t('post.tuneFeedLabel')}
+          </span>
           <button
             type="button"
             disabled={busy !== null}
             onClick={() => void handleFeedback('not_interested')}
             className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
-            Not interested
+            {t('post.notInterested')}
           </button>
           <button
             type="button"
@@ -706,7 +762,7 @@ function PostBody({
             onClick={() => void handleFeedback('show_less')}
             className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
-            Show less like this
+            {t('post.showLess')}
           </button>
           <button
             type="button"
@@ -714,7 +770,7 @@ function PostBody({
             onClick={() => void handleFeedback('hide_post')}
             className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
-            Hide this post
+            {t('post.hidePost')}
           </button>
           {!post.is_anonymous && (
             <button
@@ -723,7 +779,7 @@ function PostBody({
               onClick={() => void handleFeedback('hide_author')}
               className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
             >
-              Hide content from this account
+              {t('post.hideAuthor')}
             </button>
           )}
           <button
@@ -732,12 +788,12 @@ function PostBody({
             onClick={() => void handleFeedback('hide_topic')}
             className="rounded-lg px-2 py-1 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
           >
-            Hide this topic
+            {t('post.hideTopic')}
           </button>
         </div>
       )}
 
-      <Modal open={shareOpen} title="Share post" onClose={() => setShareOpen(false)}>
+      <Modal open={shareOpen} title={t('post.share.title')} onClose={() => setShareOpen(false)}>
         <div className="space-y-3 text-sm">
           <button
             type="button"
@@ -745,14 +801,14 @@ function PostBody({
             disabled={busy !== null}
             className={btnSecondary}
           >
-            Share to my feed
+            {t('post.share.toFeed')}
           </button>
           {myCommunities.length > 0 && (
             <div className="flex gap-2">
               <select
                 value={shareCommunityId}
                 onChange={(event) => setShareCommunityId(event.target.value)}
-                aria-label="Community to share to"
+                aria-label={t('post.share.communityAria')}
                 className={inputClass}
               >
                 {myCommunities.map((community) => (
@@ -767,7 +823,7 @@ function PostBody({
                 disabled={busy !== null}
                 className={btnSecondary}
               >
-                Share
+                {t('post.share')}
               </button>
             </div>
           )}
@@ -776,7 +832,7 @@ function PostBody({
               <select
                 value={sharePageId}
                 onChange={(event) => setSharePageId(event.target.value)}
-                aria-label="Page to share to"
+                aria-label={t('post.share.pageAria')}
                 className={inputClass}
               >
                 {myPages.map((page) => (
@@ -791,12 +847,12 @@ function PostBody({
                 disabled={busy !== null}
                 className={btnSecondary}
               >
-                Share
+                {t('post.share')}
               </button>
             </div>
           )}
           <button type="button" onClick={() => void copyShareLink()} className={btnSecondary}>
-            Copy link
+            {t('post.share.copy')}
           </button>
           <ShareToChatButton
             currentUserId={currentUserId}
@@ -807,11 +863,11 @@ function PostBody({
         </div>
       </Modal>
 
-      <Modal open={reportOpen} title="Report post" onClose={() => setReportOpen(false)}>
+      <Modal open={reportOpen} title={t('post.report.title')} onClose={() => setReportOpen(false)}>
         <form onSubmit={(event) => void handleReport(event)} className="space-y-3">
           <label className="block text-sm">
             <span className="mb-1 block text-xs font-semibold tracking-wider text-slate-500 uppercase">
-              Reason
+              {t('post.report.reason')}
             </span>
             <select
               value={reportReason}
@@ -827,7 +883,7 @@ function PostBody({
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-xs font-semibold tracking-wider text-slate-500 uppercase">
-              Details (optional)
+              {t('post.report.details')}
             </span>
             <textarea
               value={reportDetails}
@@ -839,10 +895,10 @@ function PostBody({
           </label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setReportOpen(false)} className={btnSecondary}>
-              Cancel
+              {t('post.cancel')}
             </button>
             <button type="submit" disabled={busy !== null} className={btnPrimary}>
-              {busy === 'report' ? 'Submitting…' : 'Submit report'}
+              {busy === 'report' ? t('post.report.submitting') : t('post.report.submit')}
             </button>
           </div>
         </form>
@@ -852,11 +908,12 @@ function PostBody({
 }
 
 function QuotedPreview({ post }: { readonly post: Post }) {
+  const { t, locale } = useI18n();
   return (
     <button
       type="button"
       onClick={() => navigate(`post/${post.id}`)}
-      className="block w-full space-y-1 text-left"
+      className="block w-full space-y-1 text-start"
     >
       <span className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
         <Avatar name={post.author.display_name} url={post.author.avatar_url} size="xs" />
@@ -864,7 +921,7 @@ function QuotedPreview({ post }: { readonly post: Post }) {
           {post.author.display_name}
         </span>
         <span>@{post.author.username}</span>
-        <span>· {formatRelativeTime(post.created_at)}</span>
+        <span>· {formatRelativeTime(post.created_at, Date.now(), locale)}</span>
       </span>
       {post.content && (
         <span className="line-clamp-4 block text-sm whitespace-pre-wrap text-slate-700 dark:text-slate-200">
@@ -874,7 +931,7 @@ function QuotedPreview({ post }: { readonly post: Post }) {
       {post.media[0] && post.media[0].media_type === 'image' && (
         <img
           src={post.media[0].url}
-          alt=""
+          alt={post.media[0].alt_text ?? t('post.attachment')}
           loading="lazy"
           className="max-h-40 w-full rounded-lg object-cover"
         />
@@ -884,21 +941,22 @@ function QuotedPreview({ post }: { readonly post: Post }) {
 }
 
 export function PostCard(props: PostCardProps) {
+  const { t, locale } = useI18n();
   const { post } = props;
   if (post.repost_of) {
     const original = post.repost;
     return (
       <div className="rounded-2xl border border-slate-200/80 bg-white/80 p-4 shadow-sm dark:border-slate-800/80 dark:bg-slate-900/60">
         <p className="mb-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span aria-hidden="true">🔁</span>
+          <Icon3D name="repost" className="size-4" decorative />
           <button
             type="button"
-            onClick={() => navigate(`u/${post.author.id}`)}
+            onClick={() => navigate(identityRoute(post))}
             className="font-medium hover:underline"
           >
             {post.author.display_name}
           </button>{' '}
-          reposted · {formatRelativeTime(post.created_at)}
+          {t('post.repostedBy')} · {formatRelativeTime(post.created_at, Date.now(), locale)}
         </p>
         {original ? (
           <div className="rounded-xl border border-slate-200/80 p-3 dark:border-slate-700/80">
@@ -906,7 +964,7 @@ export function PostCard(props: PostCardProps) {
           </div>
         ) : (
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            The original post is no longer available.
+            {t('post.originalUnavailable')}
           </p>
         )}
       </div>

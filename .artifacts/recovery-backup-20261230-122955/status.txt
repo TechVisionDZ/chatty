@@ -1,0 +1,46 @@
+ M apps/android/app/build.gradle.kts
+ D apps/android/app/src/main/kotlin/com/chatty/app/GlobalSocialNetworkApp.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/MainActivity.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/data/ChattyRepository.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/designsystem/theme/Color.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/designsystem/theme/Theme.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/logging/AppLogger.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/model/Models.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/network/SupabaseClient.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/ui/Components.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/ui/MediaPicker.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/ui/PostCard.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/core/util/Json.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/auth/data/SupabaseAuthRepository.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/auth/domain/model/AuthUser.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/auth/domain/repository/AuthRepository.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/auth/presentation/AuthScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/auth/presentation/AuthViewModel.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/communities/presentation/CommunitiesScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/communities/presentation/CommunityDetailScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/compose/presentation/ComposeScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/explore/presentation/ExploreScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/feed/presentation/FeedScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/data/README.md
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/domain/model/FoundationSnapshot.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/domain/usecase/GetFoundationSnapshotUseCase.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/presentation/HomeScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/presentation/HomeUiState.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/home/presentation/HomeViewModel.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/messages/presentation/ChatScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/messages/presentation/MessagesViewModel.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/moderation/presentation/ModerationScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/notifications/presentation/NotificationsScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/post/presentation/PostDetailScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/profile/data/UserProfileRepository.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/profile/domain/model/UserProfile.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/profile/presentation/UserProfileScreen.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/profile/presentation/UserProfileViewModel.kt
+ D apps/android/app/src/main/kotlin/com/chatty/app/feature/settings/presentation/SettingsScreen.kt
+ D apps/android/app/src/test/kotlin/com/chatty/app/core/network/PostgrestSchemaTest.kt
+ D apps/android/app/src/test/kotlin/com/chatty/app/feature/home/domain/usecase/GetFoundationSnapshotUseCaseTest.kt
+ D apps/android/app/src/test/kotlin/com/chatty/app/feature/home/presentation/HomeViewModelTest.kt
+ D apps/android/app/src/test/kotlin/com/chatty/app/feature/profile/data/UserProfileRepositoryTest.kt
+?? .artifacts/
+?? apps/android/app/src/main/kotlin/chatty/
+?? apps/android/app/src/test/kotlin/chatty/

@@ -23,29 +23,45 @@ export function formatCount(value: number): string {
   return String(Math.trunc(value));
 }
 
-export function formatRelativeTime(iso: string, now: number = Date.now()): string {
+export function formatRelativeTime(
+  iso: string,
+  now: number = Date.now(),
+  locale?: string,
+): string {
   const timestamp = Date.parse(iso);
   if (Number.isNaN(timestamp)) {
     return '';
   }
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
   if (seconds < 60) {
-    return 'just now';
+    if (!locale) {
+      return 'just now';
+    }
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'second');
   }
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {
-    return `${minutes}m`;
+    if (!locale) {
+      return `${minutes}m`;
+    }
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-minutes, 'minute');
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `${hours}h`;
+    if (!locale) {
+      return `${hours}h`;
+    }
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-hours, 'hour');
   }
   const days = Math.floor(hours / 24);
   if (days < 7) {
-    return `${days}d`;
+    if (!locale) {
+      return `${days}d`;
+    }
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-days, 'day');
   }
   const date = new Date(timestamp);
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return date.toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function formatFileSize(bytes: number): string {

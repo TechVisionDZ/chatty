@@ -1,0 +1,10 @@
+# Supabase local/project configuration for Chatty.
+#
+# Only Edge Function routing/verification is configured here. The project ref is
+# passed explicitly with `--project-ref` / `--remote` during deployment; no
+# credentials or secrets belong in this file.
+
+[functions.fcm-dispatch]
+# Caller authorization is enforced inside the function using the server
+# service-role key or FCM_DISPATCH_SECRET, allowing scheduled server-side calls.
+verify_jwt = false

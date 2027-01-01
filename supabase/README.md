@@ -23,6 +23,10 @@ authorization tests. The live project (`eipzeawewoyxtkrxexps`) has Auth reachabl
 | `20260301000010_stories_messaging_storage.sql`                  | Stories/views, conversations/messages/reactions, storage buckets incl. private `message-media`  |
 | `20260301000011_notifications.sql`                              | Notifications, preferences, triggers, guarded realtime publication                              |
 | `20260301000012_moderation_admin_search_accounts.sql`           | Reports/moderation/audit/settings and search, admin, account lifecycle RPCs                     |
+| `20260301000031_fcm_notification_delivery.sql`                  | FCM push outbox/retry queue, token metadata, auth-derived device token RPCs, enqueue trigger    |
+
+Migrations `13`–`31` are deployed manually with `.github/workflows/deploy-supabase-migrations.yml`
+using per-version verification SQL. Migration 31 requires migration 22 applied first.
 
 ## Integration requirements (owner action)
 
@@ -64,6 +68,8 @@ mirrored in `.github/workflows/database.yml` using a `postgres:17` service conta
   evaluates it for anonymous callers. It exposes only a boolean block check for caller-supplied UUID
   pairs and is accepted as a low-risk residual.
 - Some seeded `platform_settings` values are descriptive; database RPC checks remain authoritative.
-- No Edge Functions are included; all backend logic is in SQL migrations.
+- Edge Function `fcm-dispatch` (with shared `_shared/firebase.ts`) sends queued notifications via
+  FCM HTTP v1 using server-side secrets. It stays inert until Firebase secrets are set; see
+  `docs/FIREBASE_SETUP.md`. All other backend logic is in SQL migrations.
 - Legacy SQL test files in `tests/` not referenced by the runner are kept for history and are not
   part of the verified pipeline.

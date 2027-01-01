@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { BrandMark } from '@/components/ui/Brand';
+import { Icon3D } from '@/components/ui/Icon3D';
 import { Modal } from '@/components/ui/Modal';
 import {
   alertClass,
@@ -10,6 +11,11 @@ import {
   inputClass,
   labelClass,
 } from '@/components/ui/styles';
+import {
+  disableWebPushForUser,
+  enableWebPushForUser,
+  getWebPushDiagnostics,
+} from '@/features/notifications/push';
 import {
   fetchBlockedUsers,
   fetchMutedUsers,
@@ -25,12 +31,10 @@ import {
   DEFAULT_PREFERENCES,
   deactivateMyAccount,
   deleteMyAccount,
-  exportMyData,
   fetchMySessions,
   fetchNotificationPreferences,
   fetchPreferences,
   NOTIFICATION_GROUPS,
-  reactivateMyAccount,
   revokeMySession,
   saveNotificationPreference,
   savePreferences,
@@ -43,6 +47,7 @@ import {
 } from '@/features/settings/api';
 import { APP_INFO } from '@/lib/appInfo';
 import { errorMessage, formatRelativeTime } from '@/lib/format';
+import { LANGUAGES, isLanguage, useI18n } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { applyTheme, type ThemePreference } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
@@ -54,6 +59,7 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
+  const { t, language, setLanguage, formatDate, formatNumber } = useI18n();
   const [prefs, setPrefs] = useState<UserPreferences>(() => DEFAULT_PREFERENCES(currentUserId));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +69,6 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const [muted, setMuted] = useState<readonly BlockedOrMutedUser[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
-  const [deactivated, setDeactivated] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<Record<NotificationGroup, boolean>>(
     () =>
       Object.fromEntries(NOTIFICATION_GROUPS.map((group) => [group.key, true])) as Record<
@@ -71,6 +76,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
         boolean
       >,
   );
+  const [pushDiagnostics, setPushDiagnostics] = useState(() => getWebPushDiagnostics());
   const [browserPermission, setBrowserPermission] = useState<string>(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
   );
@@ -123,21 +129,17 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
 
   const handleRevokeSession = async (row: ActiveSession) => {
     if (!row.auth_session_id) {
-      setError('This session cannot be revoked individually. Use "Log out of all other devices".');
+      setError(t('settings.sessions.noAuthId'));
       return;
     }
-    if (!window.confirm('Log out this device? It will need to sign in again.')) {
+    if (!window.confirm(t('settings.sessions.confirmEnd'))) {
       return;
     }
     setSessionBusy(true);
     setError(null);
     try {
       const revoked = await revokeMySession(row.auth_session_id, currentAuthSessionId);
-      setNotice(
-        revoked
-          ? 'Device session revoked. That device must sign in again.'
-          : 'Session was already expired and has been removed.',
-      );
+      setNotice(revoked ? t('settings.sessions.revoked') : t('settings.sessions.alreadyExpired'));
       await refreshSessions();
     } catch (cause: unknown) {
       setError(errorMessage(cause));
@@ -147,7 +149,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   };
 
   const handleLogoutOtherDevices = async () => {
-    if (!window.confirm('Log out all other devices? They will need to sign in again.')) {
+    if (!window.confirm(t('settings.sessions.confirmOthers'))) {
       return;
     }
     setSessionBusy(true);
@@ -155,7 +157,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     try {
       await signOutOtherDevices();
       await clearOtherPresenceSessions(currentAuthSessionId).catch(() => 0);
-      setNotice('All other devices have been logged out. This device stays signed in.');
+      setNotice(t('settings.sessions.othersDone'));
       await refreshSessions();
     } catch (cause: unknown) {
       setError(errorMessage(cause));
@@ -165,11 +167,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   };
 
   const handleLogoutAllDevices = async () => {
-    if (
-      !window.confirm(
-        'Log out of all devices, including this one? You will need to sign in again everywhere.',
-      )
-    ) {
+    if (!window.confirm(t('settings.sessions.confirmAll'))) {
       return;
     }
     setSessionBusy(true);
@@ -187,11 +185,11 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     setError(null);
     setNotice(null);
     if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.');
+      setError(t('settings.password.tooShort'));
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setError('Passwords do not match.');
+      setError(t('settings.password.mismatch'));
       return;
     }
     setPasswordBusy(true);
@@ -199,7 +197,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       await changePassword(newPassword);
       setNewPassword('');
       setConfirmNewPassword('');
-      setNotice('Password updated. Use the new password next time you sign in.');
+      setNotice(t('settings.password.updated'));
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
@@ -219,20 +217,20 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       ]);
       setNotifPrefs(nextNotif as Record<NotificationGroup, boolean>);
       applyTheme(nextPrefs.theme);
+      if (isLanguage(nextPrefs.language)) {
+        setLanguage(nextPrefs.language);
+      }
       setPrefs(nextPrefs);
       setBlocked(nextBlocked);
       setMuted(nextMuted);
       setError(null);
-      const me = await fetchMyProfile();
-      if (me.deactivated_at) {
-        setDeactivated(true);
-      }
+      await fetchMyProfile();
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
       setLoading(false);
     }
-  }, [currentUserId]);
+  }, [currentUserId, setLanguage]);
 
   useAsyncEffect(() => load(), [load]);
 
@@ -241,13 +239,19 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     setPrefs(optimistic);
     setError(null);
     setNotice(null);
+    if (changes.language && isLanguage(changes.language)) {
+      setLanguage(changes.language);
+    }
     try {
       const saved = await savePreferences(currentUserId, changes, prefs);
       setPrefs(saved);
       if (changes.theme) {
         applyTheme(saved.theme);
       }
-      setNotice('Preferences saved.');
+      if (isLanguage(saved.language)) {
+        setLanguage(saved.language);
+      }
+      setNotice(t('settings.saved'));
     } catch (cause: unknown) {
       setPrefs(prefs);
       setError(errorMessage(cause));
@@ -260,7 +264,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     setError(null);
     try {
       await saveNotificationPreference(currentUserId, group, enabled);
-      setNotice('Notification preference saved.');
+      setNotice(t('settings.notifSaved'));
     } catch (cause: unknown) {
       setNotifPrefs((current) => ({ ...current, [group]: previous }));
       setError(errorMessage(cause));
@@ -270,66 +274,64 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const requestBrowserNotifications = async () => {
     if (typeof Notification === 'undefined') {
       setBrowserPermission('unsupported');
+      setPushDiagnostics(getWebPushDiagnostics());
       return;
     }
     try {
       const result = await Notification.requestPermission();
       setBrowserPermission(result);
+      if (result === 'granted' && prefs.push_notifications) {
+        await enableWebPushForUser(currentUserId);
+      }
+      setPushDiagnostics(getWebPushDiagnostics());
     } catch {
       setBrowserPermission(Notification.permission);
+      setPushDiagnostics(getWebPushDiagnostics());
     }
   };
 
-  const handleExport = async () => {
-    setBusy(true);
+  const handlePushToggle = async (enabled: boolean) => {
+    setPrefs((current) => ({ ...current, push_notifications: enabled }));
     setError(null);
+    setNotice(null);
     try {
-      const payload = await exportMyData();
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `chatty-export-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      setNotice('Your data export has been downloaded.');
+      const saved = await savePreferences(
+        currentUserId,
+        { push_notifications: enabled },
+        prefs,
+      );
+      setPrefs(saved);
+      if (enabled) {
+        const result = await enableWebPushForUser(currentUserId);
+        if (result.reason === 'permission-default') {
+          setNotice(t('settings.push.unconfigured'));
+        } else if (result.reason === 'permission-denied' || result.reason === 'error') {
+          setNotice(
+            `Push preference saved${result.message ? `: ${result.message}` : ''}.`,
+          );
+        } else if (result.reason === 'not-configured' || result.reason === 'unsupported') {
+          setNotice(t('settings.push.unconfigured'));
+        }
+      } else {
+        await disableWebPushForUser();
+      }
+      setPushDiagnostics(getWebPushDiagnostics());
     } catch (cause: unknown) {
+      setPrefs(prefs);
       setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
     }
   };
 
   const handleDeactivate = async () => {
-    if (
-      !window.confirm(
-        'Deactivate your account? Your profile and posts will be hidden until you sign in again and reactivate. Bookmark this page to reactivate.',
-      )
-    ) {
+    if (!window.confirm(t('settings.account.deactivate.confirm'))) {
       return;
     }
     setBusy(true);
     setError(null);
     try {
       await deactivateMyAccount();
-      setDeactivated(true);
-      setNotice('Account deactivated. Your content is hidden from other people.');
-    } catch (cause: unknown) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleReactivate = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await reactivateMyAccount();
-      setDeactivated(false);
-      setNotice('Welcome back — your account is active again.');
+      setNotice(t('settings.account.deactivated'));
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
@@ -340,7 +342,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const handleDelete = async (event: FormEvent) => {
     event.preventDefault();
     if (deleteConfirm !== 'DELETE') {
-      setError('Type DELETE exactly to confirm.');
+      setError(t('settings.account.delete.type'));
       return;
     }
     setBusy(true);
@@ -377,10 +379,17 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
     </li>
   );
 
+  const sectionTitle = (icon: Parameters<typeof Icon3D>[0]['name'], label: string) => (
+    <h2 className="flex items-center gap-2 text-base font-semibold">
+      <Icon3D name={icon} className="size-7" decorative />
+      {label}
+    </h2>
+  );
+
   if (loading) {
     return (
       <p role="status" className="text-sm text-slate-500">
-        Loading settings…
+        {t('settings.loading')}
       </p>
     );
   }
@@ -391,9 +400,9 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
         <div className="flex min-w-0 items-center gap-3">
           <BrandMark className="h-12 w-auto shrink-0" />
           <div className="min-w-0 space-y-0.5">
-            <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{t('settings.title')}</h1>
             <p className="text-sm break-words text-slate-500 dark:text-slate-400">
-              Signed in as {email ?? 'your account'}
+              {t('settings.signedInAs', { name: email ?? t('settings.yourAccount') })}
             </p>
           </div>
         </div>
@@ -414,66 +423,84 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       )}
 
       <section className="space-y-3 rounded-2xl border border-electric-blue-500/30 bg-electric-blue-500/5 p-4 dark:border-ice-cyan-400/30">
-        <h2 className="text-base font-semibold">
-          Content Preferences{' '}
-          <span lang="ar" dir="rtl">
-            / تفضيلات المحتوى
-          </span>
-        </h2>
+        {sectionTitle('post', t('settings.contentPrefs'))}
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Choose your interests, tune recommendations, filter unwanted content, and review hidden
-          accounts and topics. These preferences apply on Web and Android.
+          {t('settings.contentPrefs.desc')}
         </p>
         <button
           type="button"
           onClick={() => navigate('content-preferences')}
           className={btnPrimary}
         >
-          Open Content Preferences
+          {t('settings.contentPrefs.open')}
         </button>
       </section>
 
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Appearance</h2>
-        <label className="block max-w-xs">
-          <span className={labelClass}>Theme</span>
-          <select
-            value={prefs.theme}
-            onChange={(event) => void patch({ theme: event.target.value as ThemePreference })}
-            className={inputClass}
-          >
-            <option value="system">Match system</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
+        {sectionTitle('appearance', t('settings.appearance'))}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block max-w-xs">
+            <span className={labelClass}>{t('settings.theme')}</span>
+            <select
+              value={prefs.theme}
+              onChange={(event) => void patch({ theme: event.target.value as ThemePreference })}
+              className={inputClass}
+            >
+              <option value="system">{t('settings.theme.system')}</option>
+              <option value="light">{t('settings.theme.light')}</option>
+              <option value="dark">{t('settings.theme.dark')}</option>
+            </select>
+          </label>
+          <label className="block max-w-xs">
+            <span className={labelClass}>{t('settings.language')}</span>
+            <select
+              value={language}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (isLanguage(next)) {
+                  void patch({ language: next });
+                }
+              }}
+              className={inputClass}
+            >
+              {LANGUAGES.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.nativeLabel} — {item.label}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+              {t('settings.language.desc')}
+            </span>
+          </label>
+        </div>
       </section>
 
       <section className="space-y-1 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Notifications</h2>
+        {sectionTitle('notifications', t('settings.notifications'))}
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Choose which notification categories you want. These preferences are saved to your account
-          and shared with the Android app. Email and push delivery depend on the configured
-          providers.
+          {t('settings.notifications.desc')}
         </p>
         <ul className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
           {toggleRow(
-            'In-app notifications',
-            'Show notifications inside Chatty',
+            t('settings.inApp'),
+            t('settings.inApp.desc'),
             prefs.in_app_notifications,
             (value) => void patch({ in_app_notifications: value }),
           )}
           {toggleRow(
-            'Email notifications',
-            'Sent by email once an email provider is configured',
+            t('settings.email'),
+            t('settings.email.desc'),
             prefs.email_notifications,
             (value) => void patch({ email_notifications: value }),
           )}
           {toggleRow(
-            'Push notifications',
-            'Sent to the mobile app once push delivery is configured',
+            t('settings.push'),
+            pushDiagnostics.configured
+              ? t('settings.push.configured')
+              : t('settings.push.unconfigured'),
             prefs.push_notifications,
-            (value) => void patch({ push_notifications: value }),
+            (value) => void handlePushToggle(value),
           )}
           {NOTIFICATION_GROUPS.map((group) =>
             toggleRow(
@@ -487,24 +514,24 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
       </section>
 
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Privacy</h2>
+        {sectionTitle('privacy', t('settings.privacy'))}
         <ul className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
           {toggleRow(
-            'Show activity status',
-            'Let others see when you were last active',
+            t('settings.showActivity'),
+            t('settings.showActivity.desc'),
             prefs.show_activity_status,
             (value) => void patch({ show_activity_status: value }),
           )}
           {toggleRow(
-            'Analytics cookies',
-            'Allow optional analytics cookies (none are loaded by default)',
+            t('settings.analytics'),
+            t('settings.analytics.desc'),
             prefs.cookie_analytics,
             (value) => void patch({ cookie_analytics: value }),
           )}
         </ul>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className={labelClass}>Who can mention me</span>
+            <span className={labelClass}>{t('settings.allowMentions')}</span>
             <select
               value={prefs.allow_mentions}
               onChange={(event) =>
@@ -514,13 +541,13 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               }
               className={inputClass}
             >
-              <option value="everyone">Everyone</option>
-              <option value="followers">People I follow</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('settings.everyone')}</option>
+              <option value="followers">{t('settings.peopleIFollow')}</option>
+              <option value="nobody">{t('settings.nobody')}</option>
             </select>
           </label>
           <label className="block">
-            <span className={labelClass}>Who can message me</span>
+            <span className={labelClass}>{t('settings.allowMessages')}</span>
             <select
               value={prefs.allow_messages}
               onChange={(event) =>
@@ -530,14 +557,14 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               }
               className={inputClass}
             >
-              <option value="everyone">Everyone</option>
-              <option value="followers">Followers &amp; Friends</option>
-              <option value="friends">Friends Only</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('settings.everyone')}</option>
+              <option value="followers">{t('settings.friendsAndFollowers')}</option>
+              <option value="friends">{t('settings.friendsOnly')}</option>
+              <option value="nobody">{t('settings.nobody')}</option>
             </select>
           </label>
           <label className="block">
-            <span className={labelClass}>Who can see when I am online</span>
+            <span className={labelClass}>{t('settings.onlineVisibility')}</span>
             <select
               value={prefs.presence_visibility ?? 'everyone'}
               onChange={(event) =>
@@ -549,14 +576,14 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               }
               className={inputClass}
             >
-              <option value="everyone">Everyone</option>
-              <option value="followers">Followers</option>
-              <option value="friends">Friends Only</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('settings.everyone')}</option>
+              <option value="followers">{t('settings.followersOnly')}</option>
+              <option value="friends">{t('settings.friendsOnly')}</option>
+              <option value="nobody">{t('settings.nobody')}</option>
             </select>
           </label>
           <label className="block">
-            <span className={labelClass}>Who can see my last active time</span>
+            <span className={labelClass}>{t('settings.lastSeenVisibility')}</span>
             <select
               value={prefs.last_seen_visibility ?? 'everyone'}
               onChange={(event) =>
@@ -568,10 +595,10 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               }
               className={inputClass}
             >
-              <option value="everyone">Everyone</option>
-              <option value="followers">Followers</option>
-              <option value="friends">Friends Only</option>
-              <option value="nobody">Nobody</option>
+              <option value="everyone">{t('settings.everyone')}</option>
+              <option value="followers">{t('settings.followersOnly')}</option>
+              <option value="friends">{t('settings.friendsOnly')}</option>
+              <option value="nobody">{t('settings.nobody')}</option>
             </select>
           </label>
         </div>
@@ -580,22 +607,21 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
           onClick={() => navigate('legal/privacy')}
           className="text-sm text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
         >
-          Read the Privacy Policy
+          {t('settings.readPrivacy')}
         </button>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Permissions</h2>
+        {sectionTitle('security', t('settings.permissions'))}
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Chatty asks for a permission only when a feature needs it. You can change browser
-          permissions from your browser site settings.
+          {t('settings.permissions.desc')}
         </p>
         <ul className="space-y-2 text-sm">
           <li className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <span className="block font-medium">Notifications</span>
+              <span className="block font-medium">{t('settings.permissions.notifications')}</span>
               <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Browser permission status: {browserPermission}
+                {browserPermission}
               </span>
             </span>
             <button
@@ -604,40 +630,42 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}
               className={btnSecondary}
             >
-              {browserPermission === 'granted' ? 'Granted' : 'Allow notifications'}
+              {browserPermission === 'granted'
+                ? t('settings.permissions.granted')
+                : t('settings.permissions.allow')}
             </button>
           </li>
           <li>
-            <span className="block font-medium">Camera and microphone</span>
+            <span className="block font-medium">{t('settings.permissions.camera')}</span>
             <span className="block text-xs text-slate-500 dark:text-slate-400">
-              Not used by the current web build. Uploading images and videos uses the file picker,
-              which needs no camera or microphone permission.
+              {t('settings.permissions.camera.desc')}
             </span>
           </li>
           <li>
-            <span className="block font-medium">Photos and videos</span>
+            <span className="block font-medium">{t('settings.permissions.photos')}</span>
             <span className="block text-xs text-slate-500 dark:text-slate-400">
-              Files are selected by you with the browser file picker and uploaded only to Chatty
-              storage.
+              {t('settings.permissions.photos.desc')}
             </span>
           </li>
         </ul>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Terms</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Read the complete Chatty Terms of Service inside the app.
-        </p>
+        {sectionTitle('pages', t('settings.terms'))}
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('settings.terms.desc')}</p>
         <button type="button" onClick={() => navigate('legal/terms')} className={btnSecondary}>
-          Read the Terms of Service
+          {t('settings.terms.read')}
         </button>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Blocked accounts ({blocked.length})</h2>
+        <h2 className="text-base font-semibold">
+          {t('settings.blocked', { count: formatNumber(blocked.length) })}
+        </h2>
         {blocked.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400">You have not blocked anyone.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {t('settings.blocked.empty')}
+          </p>
         ) : (
           <ul className="space-y-1.5 text-sm">
             {blocked.map((user) => (
@@ -657,15 +685,17 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
                   }
                   className={btnSecondary}
                 >
-                  Unblock
+                  {t('settings.unblock')}
                 </button>
               </li>
             ))}
           </ul>
         )}
-        <h2 className="pt-2 text-base font-semibold">Muted accounts ({muted.length})</h2>
+        <h2 className="pt-2 text-base font-semibold">
+          {t('settings.muted', { count: formatNumber(muted.length) })}
+        </h2>
         {muted.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400">You have not muted anyone.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('settings.muted.empty')}</p>
         ) : (
           <ul className="space-y-1.5 text-sm">
             {muted.map((user) => (
@@ -685,34 +715,29 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
                   }
                   className={btnSecondary}
                 >
-                  Unmute
+                  {t('settings.unmute')}
                 </button>
               </li>
             ))}
           </ul>
         )}
         {blocked.length === 0 && muted.length === 0 && (
-          <p className="text-xs text-slate-400">
-            Tip: open any profile to block or mute that account.
-          </p>
+          <p className="text-xs text-slate-400">{t('settings.blockTip')}</p>
         )}
       </section>
 
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Security &amp; Active Sessions</h2>
+        {sectionTitle('device', t('settings.security'))}
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Devices signed in to your account. Closing a session revokes its Supabase Auth refresh
-          token on the server; access stops when its token expires. The current device stays signed
-          in unless you choose to log out of all devices.
+          {t('settings.security.desc')}
         </p>
         {sessionsLoading ? (
           <p role="status" className="text-sm text-slate-500">
-            Loading sessions…
+            {t('settings.sessions.loading')}
           </p>
         ) : sessions.length === 0 ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            No active sessions recorded yet. Session information appears after the app sends its
-            next heartbeat.
+            {t('settings.sessions.empty')}
           </p>
         ) : (
           <ul className="space-y-2 text-sm">
@@ -729,16 +754,21 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
                 >
                   <span className="min-w-0">
                     <span className="block font-medium capitalize">
-                      {row.platform === 'web' ? 'Web browser' : row.platform}
+                      {row.platform === 'web' ? t('settings.sessions.web') : row.platform}
                       {isCurrent && (
-                        <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                          This device
+                        <span className="ms-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          {t('settings.sessions.thisDevice')}
                         </span>
                       )}
                     </span>
                     <span className="block text-xs text-slate-500 dark:text-slate-400">
-                      Last active {formatRelativeTime(row.last_seen_at)} · Signed in{' '}
-                      {new Date(row.created_at).toLocaleDateString()}
+                      {t('settings.sessions.lastActive', {
+                        time: formatRelativeTime(row.last_seen_at),
+                      })}{' '}
+                      ·{' '}
+                      {t('settings.sessions.signedIn', {
+                        date: formatDate(row.created_at, { dateStyle: 'medium' }),
+                      })}
                     </span>
                   </span>
                   {!isCurrent && (
@@ -749,11 +779,11 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
                       className={btnSecondary}
                       title={
                         row.auth_session_id
-                          ? 'Revoke this session'
-                          : 'This session has no auth id recorded; use Log out of all other devices'
+                          ? t('settings.sessions.end')
+                          : t('settings.sessions.noAuthId')
                       }
                     >
-                      End session
+                      {t('settings.sessions.end')}
                     </button>
                   )}
                 </li>
@@ -768,7 +798,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             onClick={() => void handleLogoutOtherDevices()}
             className={btnSecondary}
           >
-            Log out of all other devices
+            {t('settings.sessions.endOther')}
           </button>
           <button
             type="button"
@@ -776,19 +806,19 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             onClick={() => void handleLogoutAllDevices()}
             className={btnDanger}
           >
-            Log out of all devices
+            {t('settings.sessions.endAll')}
           </button>
         </div>
       </section>
 
       <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Change password</h2>
+        {sectionTitle('password', t('settings.password'))}
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Choose a new password for your account. Other devices stay signed in.
+          {t('settings.password.desc')}
         </p>
         <form onSubmit={(event) => void handleChangePassword(event)} className="space-y-3">
           <label className="block">
-            <span className={labelClass}>New password</span>
+            <span className={labelClass}>{t('settings.password.new')}</span>
             <input
               type="password"
               autoComplete="new-password"
@@ -799,11 +829,11 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
               className={inputClass}
             />
             <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
-              At least 8 characters.
+              {t('settings.password.hint')}
             </span>
           </label>
           <label className="block">
-            <span className={labelClass}>Confirm new password</span>
+            <span className={labelClass}>{t('settings.password.confirm')}</span>
             <input
               type="password"
               autoComplete="new-password"
@@ -814,88 +844,61 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             />
           </label>
           <button type="submit" disabled={passwordBusy} className={btnSecondary}>
-            {passwordBusy ? 'Updating…' : 'Update password'}
+            {passwordBusy ? t('settings.password.updating') : t('settings.password.update')}
           </button>
         </form>
       </section>
 
-      <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Your data</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Download a JSON copy of your profile, preferences, posts, comments, communities and other
-          data associated with your account.
-        </p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void handleExport()}
-          className={btnSecondary}
-        >
-          {busy ? 'Preparing…' : 'Export my data (JSON)'}
-        </button>
-      </section>
-
       <section className="space-y-3 rounded-2xl border border-red-500/30 bg-red-500/5 p-4">
-        <h2 className="text-base font-semibold text-red-700 dark:text-red-300">Account status</h2>
+        {sectionTitle('security', t('settings.account'))}
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          Deactivating hides your profile and content from other people without deleting anything.
-          You can reactivate at any time. Deleting your account permanently removes your account and
-          data and cannot be undone.
+          {t('settings.account.desc')}
         </p>
         <div className="flex flex-wrap gap-2">
-          {deactivated ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleReactivate()}
-              className={btnPrimary}
-            >
-              Reactivate account
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleDeactivate()}
-              className={btnSecondary}
-            >
-              Deactivate account
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDeactivate()}
+            className={btnSecondary}
+          >
+            <Icon3D name="deactivate" className="size-5" decorative />
+            {t('settings.account.deactivate')}
+          </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => setDeleteOpen(true)}
             className={btnDanger}
           >
-            Delete account permanently
+            <Icon3D name="delete" className="size-5" decorative />
+            {t('settings.account.delete')}
           </button>
         </div>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 text-sm dark:border-slate-800/80 dark:bg-slate-900/60">
-        <h2 className="text-base font-semibold">Legal & policies</h2>
+        {sectionTitle('help', t('settings.legal'))}
         <div className="flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => navigate('legal/terms')}
             className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Terms of Service
+            {t('settings.terms')}
           </button>
           <button
             type="button"
             onClick={() => navigate('legal/privacy')}
             className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Privacy Policy
+            {t('settings.privacy')}
           </button>
           <button
             type="button"
             onClick={() => navigate('legal/guidelines')}
             className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Community Guidelines
+            {t('settings.legal.guidelines')}
           </button>
         </div>
       </section>
@@ -904,14 +907,18 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
         <div className="flex items-center gap-3">
           <BrandMark markOnly className="h-10 w-10 shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-base font-semibold">About {APP_INFO.name}</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Version {APP_INFO.version}</p>
+            <h2 className="text-base font-semibold">
+              {t('settings.about', { name: APP_INFO.name })}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t('settings.version', { version: APP_INFO.version })}
+            </p>
           </div>
         </div>
         <p className="text-sm text-slate-600 dark:text-slate-300">{APP_INFO.description}</p>
         <dl className="grid gap-1 text-sm sm:grid-cols-2">
           <div className="flex gap-2">
-            <dt className="text-slate-500 dark:text-slate-400">Developer:</dt>
+            <dt className="text-slate-500 dark:text-slate-400">{t('settings.developer')}</dt>
             <dd>{APP_INFO.publisher}</dd>
           </div>
         </dl>
@@ -922,7 +929,7 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             rel="noopener noreferrer"
             className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Website
+            {t('settings.website')}
           </a>
           <a
             href={APP_INFO.support}
@@ -930,39 +937,39 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             rel="noopener noreferrer"
             className="text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Support
+            {t('settings.support')}
           </a>
         </div>
       </section>
 
       <Modal
         open={deleteOpen}
-        title="Delete account permanently"
+        title={t('settings.account.delete.title')}
         onClose={() => setDeleteOpen(false)}
       >
         <form onSubmit={(event) => void handleDelete(event)} className="space-y-3">
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            This permanently deletes your account, posts, comments, messages, communities you own,
-            and uploads. It cannot be undone. Type <strong className="font-mono">DELETE</strong> to
-            confirm.
+            {t('settings.account.delete.desc')} {t('settings.account.delete.type')}
           </p>
           <input
             value={deleteConfirm}
             onChange={(event) => setDeleteConfirm(event.target.value)}
-            aria-label="Type DELETE to confirm"
+            aria-label={t('settings.account.delete.confirmLabel')}
             autoComplete="off"
             className={inputClass}
           />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setDeleteOpen(false)} className={btnSecondary}>
-              Cancel
+              {t('app.cancel')}
             </button>
             <button
               type="submit"
               disabled={busy || deleteConfirm !== 'DELETE'}
               className={btnDanger}
             >
-              {busy ? 'Deleting…' : 'Delete my account'}
+              {busy
+                ? t('settings.account.deleting')
+                : t('settings.account.delete.action')}
             </button>
           </div>
         </form>

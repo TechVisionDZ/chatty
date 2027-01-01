@@ -33,7 +33,7 @@ describe('Chatty branding', () => {
     const links = Array.from(bottomNav.querySelectorAll('a')).map((link) =>
       link.textContent?.trim(),
     );
-    expect(links).toEqual(['🏠Home', '👤Me']);
+    expect(links).toEqual(['Home', 'Me']);
     expect(bottomNav.querySelector('a[href="#/u/user-1"]')).not.toBeNull();
   });
 

@@ -141,9 +141,10 @@ try {
     Invoke-SqlFile -File (Join-Path $PSScriptRoot 'social_graph_rpc_test.sql') -Label 'social_graph_rpc_test'
     Invoke-SqlFile -File (Join-Path $PSScriptRoot 'features_rls_test.sql') -Label 'features_rls_test'
     Invoke-SqlFile -File (Join-Path $PSScriptRoot 'session_security_test.sql') -Label 'session_security_test'
+    Invoke-SqlFile -File (Join-Path $PSScriptRoot 'platform_expansion_test.sql') -Label 'platform_expansion_test'
 
     $verifyDir = Join-Path $repoRoot '.github\scripts\supabase-migrations'
-    foreach ($version in @('13', '14', '15', '22', '23', '24', '25', '26', '27', '28', '29', '30')) {
+    foreach ($version in @('13', '14', '15', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31', '32')) {
         $verifyFile = Join-Path $verifyDir "verify_${version}.sql"
         if (-not (Test-Path -LiteralPath $verifyFile)) { continue }
         $verifyOut = Join-Path $tempRoot "chatty-verify-$runId-$version.out"

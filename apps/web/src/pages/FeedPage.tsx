@@ -21,6 +21,7 @@ import {
 import { RecommendationRail } from '@/features/recommendations/components/RecommendationRail';
 import { StoriesBar } from '@/features/stories/StoriesBar';
 import { errorMessage } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
 import { navigate } from '@/lib/router';
 import { useAsyncEffect } from '@/lib/useAsyncEffect';
 
@@ -29,6 +30,7 @@ interface FeedPageProps {
 }
 
 export function FeedPage({ currentUserId }: FeedPageProps) {
+  const { t } = useI18n();
   const [profile, setProfile] = useState<ExtendedProfile | null>(null);
   const [posts, setPosts] = useState<readonly RecommendedPost[]>([]);
   const [trending, setTrending] = useState<readonly TrendingTag[]>([]);
@@ -106,7 +108,7 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="min-w-0 space-y-6">
-        <section aria-label="Stories">
+        <section aria-label={t('feed.stories')}>
           <StoriesBar currentUserId={currentUserId} />
         </section>
 
@@ -124,15 +126,15 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <p>
-            Your feed is personalized from your interests, follows, activity and feedback.{' '}
-            {showReasons ? 'Reasons are shown on each post.' : 'Reasons are hidden.'}
+            {t('feed.personalized')}{' '}
+            {showReasons ? t('feed.reasonsShown') : t('feed.reasonsHidden')}
           </p>
           <button
             type="button"
             onClick={() => navigate('content-preferences')}
             className="font-medium text-electric-blue-600 hover:underline dark:text-ice-cyan-400"
           >
-            Tune content preferences
+            {t('feed.tunePrefs')}
           </button>
         </div>
 
@@ -143,28 +145,25 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
           >
             <span>{error}</span>
             <button type="button" onClick={() => void refresh()} className={btnSecondary}>
-              Try again
+              {t('feed.tryAgain')}
             </button>
           </div>
         )}
 
         {loading ? (
           <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
-            Loading your feed…
+            {t('feed.loading')}
           </p>
         ) : posts.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            <p className="font-medium text-slate-700 dark:text-slate-200">Your feed is quiet.</p>
-            <p className="mt-1">
-              Publish a post above, choose your interests in Content Preferences, or follow people
-              in Explore to get started.
-            </p>
+            <p className="font-medium text-slate-700 dark:text-slate-200">{t('feed.empty.title')}</p>
+            <p className="mt-1">{t('feed.empty.body')}</p>
             <button
               type="button"
               onClick={() => navigate('content-preferences')}
               className={`${btnSecondary} mt-3`}
             >
-              Choose interests
+              {t('feed.chooseInterests')}
             </button>
           </div>
         ) : (
@@ -192,7 +191,7 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
                   disabled={loadingMore}
                   className={btnSecondary}
                 >
-                  {loadingMore ? 'Loading…' : 'Load more posts'}
+                  {loadingMore ? t('feed.loadingMore') : t('feed.loadMore')}
                 </button>
               </div>
             )}
@@ -210,11 +209,10 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
           onRetry={() => void loadRecommendations()}
         />
         <section className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 dark:border-slate-800/80 dark:bg-slate-900/50">
-          <h2 className="text-sm font-semibold tracking-wide uppercase">Trending hashtags</h2>
+          <h2 className="text-sm font-semibold tracking-wide uppercase">{t('feed.trending.title')}</h2>
           {trending.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              Trending is calculated live from public posts with hashtags from the last 7 days. No
-              hashtag activity yet.
+              {t('feed.trending.empty')}
             </p>
           ) : (
             <ol className="mt-3 space-y-2">
@@ -226,7 +224,7 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
                     className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <span className="font-medium">#{item.tag}</span>
-                    <span className="text-xs text-slate-500">{item.post_count} posts</span>
+                    <span className="text-xs text-slate-500">{t('feed.trending.posts', { count: item.post_count })}</span>
                   </button>
                 </li>
               ))}
@@ -234,11 +232,11 @@ export function FeedPage({ currentUserId }: FeedPageProps) {
           )}
         </section>
         <section className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 text-sm dark:border-slate-800/80 dark:bg-slate-900/50">
-          <h2 className="text-sm font-semibold tracking-wide uppercase">Quick tips</h2>
-          <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-600 dark:text-slate-300">
-            <li>Use #hashtags so people can discover your posts in Explore.</li>
-            <li>Mention people with @username to notify them.</li>
-            <li>Use &quot;Tune feed&quot; on any post to adjust recommendations.</li>
+          <h2 className="text-sm font-semibold tracking-wide uppercase">{t('feed.tips.title')}</h2>
+          <ul className="mt-2 list-disc space-y-1 ps-4 text-slate-600 dark:text-slate-300">
+            <li>{t('feed.tips.1')}</li>
+            <li>{t('feed.tips.2')}</li>
+            <li>{t('feed.tips.3')}</li>
           </ul>
         </section>
       </aside>

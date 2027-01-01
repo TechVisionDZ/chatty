@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.designsystem.theme.GlobalSocialNetworkTheme
 import chatty.techvisiondz.com.core.network.SupabaseClientInstance
+import chatty.techvisiondz.com.core.push.ChattyPushManager
 import chatty.techvisiondz.com.core.ui.LocalChattyOpenMenu
 import chatty.techvisiondz.com.feature.auth.presentation.AuthRoute
 import chatty.techvisiondz.com.feature.auth.presentation.AuthViewModel
@@ -91,16 +92,20 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val incomingAuthLink = mutableStateOf<Uri?>(null)
+    private val incomingPushRoute = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleAuthIntent(intent)
+        handlePushIntent(intent)
         setContent {
             GlobalSocialNetworkTheme {
                 ChattyApp(
                     authLink = incomingAuthLink.value,
                     onAuthLinkConsumed = { incomingAuthLink.value = null },
+                    pushRoute = incomingPushRoute.value,
+                    onPushRouteConsumed = { incomingPushRoute.value = null },
                 )
             }
         }
@@ -110,6 +115,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAuthIntent(intent)
+        handlePushIntent(intent)
     }
 
     private fun handleAuthIntent(intent: Intent?) {
@@ -120,6 +126,14 @@ class MainActivity : ComponentActivity() {
             incomingAuthLink.value = data
         }
     }
+
+    private fun handlePushIntent(intent: Intent?) {
+        if (intent?.action != "CHATTY_PUSH_CLICK") return
+        val route = intent.getStringExtra("chatty_push_route")
+            ?: intent.getStringExtra("route")
+            ?: intent.data?.toString()?.substringAfter("chatty://push/", "")
+        incomingPushRoute.value = route?.takeIf { it.isNotBlank() } ?: "notifications"
+    }
 }
 
 /** Chooses between setup instructions, authentication, recovery, and the signed-in shell. */
@@ -128,6 +142,8 @@ fun ChattyApp(
     authViewModel: AuthViewModel = viewModel(),
     authLink: Uri? = null,
     onAuthLinkConsumed: () -> Unit = {},
+    pushRoute: String? = null,
+    onPushRouteConsumed: () -> Unit = {},
 ) {
     if (!SupabaseClientInstance.isConfigured) {
         ConfigurationScreen()
@@ -146,7 +162,12 @@ fun ChattyApp(
     when {
         uiState.passwordRecovery -> RecoveryPasswordRoute(viewModel = authViewModel)
         user == null -> AuthRoute(viewModel = authViewModel)
-        else -> ChattyShell(userId = user.id, onSignOut = authViewModel::logout)
+        else -> ChattyShell(
+            userId = user.id,
+            onSignOut = authViewModel::logout,
+            pushRoute = pushRoute,
+            onPushRouteConsumed = onPushRouteConsumed,
+        )
     }
 }
 
@@ -184,15 +205,48 @@ private data class DrawerDestination(
 )
 
 @Composable
-private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
+private fun ChattyShell(
+    userId: String,
+    onSignOut: () -> Unit,
+    pushRoute: String? = null,
+    onPushRouteConsumed: () -> Unit = {},
+) {
     val stack = remember { mutableStateListOf<ChattyScreen>(ChattyScreen.Feed) }
     val current = stack.last()
     var showLogoutConfirm by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val repo = remember { chatty.techvisiondz.com.core.data.ChattyRepository() }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val sessionId = remember(userId) { "android_${userId.take(8)}_${java.util.UUID.randomUUID().toString().take(8)}" }
+
+    androidx.compose.runtime.DisposableEffect(userId, repo, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                scope.launch {
+                    if (!ChattyPushManager.isConfigured) return@launch
+                    val prefs = runCatching { repo.fetchPreferences(userId) }.getOrNull() ?: return@launch
+                    if (prefs.pushNotifications && ChattyPushManager.notificationsPermitted(context)) {
+                        ChattyPushManager.syncToken(context, repo)
+                    } else if (!prefs.pushNotifications) {
+                        runCatching { ChattyPushManager.unregisterCurrentToken(repo) }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(pushRoute) {
+        if (pushRoute != null) {
+            val target = pushRouteToScreen(pushRoute)
+            stack.clear()
+            stack.add(target)
+            onPushRouteConsumed()
+        }
+    }
 
     androidx.compose.runtime.DisposableEffect(userId, sessionId, lifecycleOwner) {
         var isResumed = true
@@ -456,8 +510,18 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                         ChattyScreen.Settings -> SettingsRoute(
                             viewerId = userId,
                             onBack = { back() },
-                            onDeleted = onSignOut,
-                            onLoggedOut = onSignOut,
+                            onDeleted = {
+                                scope.launch {
+                                    runCatching { ChattyPushManager.unregisterCurrentToken(repo) }
+                                    onSignOut()
+                                }
+                            },
+                            onLoggedOut = {
+                                scope.launch {
+                                    runCatching { ChattyPushManager.unregisterCurrentToken(repo) }
+                                    onSignOut()
+                                }
+                            },
                             onOpenModeration = { navigate(ChattyScreen.Moderation) },
                             onOpenPrivacy = { navigate(ChattyScreen.Legal("privacy")) },
                             onOpenTerms = { navigate(ChattyScreen.Legal("terms")) },
@@ -506,6 +570,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                     showLogoutConfirm = false
                     scope.launch {
                         runCatching { repo.presenceEnd(sessionId) }
+                        runCatching { ChattyPushManager.unregisterCurrentToken(repo) }
                         onSignOut()
                     }
                 }) { Text("Log out") }

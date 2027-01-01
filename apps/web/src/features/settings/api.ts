@@ -13,6 +13,7 @@ function throwIfError(error: PostgrestErrorLike | null): void {
 export interface UserPreferences {
   readonly user_id: string;
   readonly theme: 'system' | 'light' | 'dark';
+  readonly language?: 'ar' | 'fr' | 'en' | 'ru';
   readonly email_notifications: boolean;
   readonly push_notifications: boolean;
   readonly in_app_notifications: boolean;
@@ -28,6 +29,7 @@ export interface UserPreferences {
 export const DEFAULT_PREFERENCES = (userId: string): UserPreferences => ({
   user_id: userId,
   theme: 'system',
+  language: 'en',
   email_notifications: true,
   push_notifications: false,
   in_app_notifications: true,
@@ -57,6 +59,7 @@ export type PreferencesPatch = Partial<
   Pick<
     UserPreferences,
     | 'theme'
+    | 'language'
     | 'email_notifications'
     | 'push_notifications'
     | 'in_app_notifications'
@@ -81,6 +84,7 @@ export async function savePreferences(
       {
         user_id: userId,
         theme: base.theme,
+        language: base.language ?? 'en',
         email_notifications: base.email_notifications,
         push_notifications: base.push_notifications,
         in_app_notifications: base.in_app_notifications,
@@ -180,22 +184,8 @@ export async function touchActivity(): Promise<void> {
   throwIfError(error);
 }
 
-export async function exportMyData(): Promise<Record<string, unknown>> {
-  const { data, error } = await supabase.rpc('export_my_data');
-  throwIfError(error);
-  if (!data || typeof data !== 'object') {
-    throw new Error('Data export returned no payload.');
-  }
-  return data as Record<string, unknown>;
-}
-
 export async function deactivateMyAccount(): Promise<void> {
   const { error } = await supabase.rpc('deactivate_my_account');
-  throwIfError(error);
-}
-
-export async function reactivateMyAccount(): Promise<void> {
-  const { error } = await supabase.rpc('reactivate_my_account');
   throwIfError(error);
 }
 

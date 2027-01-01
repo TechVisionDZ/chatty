@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { BrandMark } from '@/components/ui/Brand';
+import { Icon3D, type Icon3DName } from '@/components/ui/Icon3D';
+import { useI18n } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
 
 interface AppShellProps {
@@ -16,23 +18,23 @@ interface AppShellProps {
 interface NavItem {
   readonly path: string;
   readonly label: string;
-  readonly icon: string;
+  readonly icon: Icon3DName;
   readonly match: readonly string[];
 }
 
-const MENU_NAV: readonly NavItem[] = [
-  { path: 'explore', label: 'Explore', icon: '🔍', match: ['explore'] },
-  { path: 'shorts', label: 'Shorts', icon: '▶️', match: ['shorts'] },
-  { path: 'marketplace', label: 'Marketplace', icon: '🛒', match: ['marketplace'] },
-  { path: 'jobs', label: 'Jobs', icon: '💼', match: ['jobs'] },
-  { path: 'friends', label: 'Friends', icon: '🤝', match: ['friends'] },
-  { path: 'messages', label: 'Messages', icon: '✉️', match: ['messages'] },
-  { path: 'communities', label: 'Groups', icon: '👥', match: ['communities', 'c'] },
-  { path: 'pages', label: 'Pages', icon: '📄', match: ['pages', 'p'] },
-  { path: 'notifications', label: 'Notifications', icon: '🔔', match: ['notifications'] },
-  { path: 'saved', label: 'Saved', icon: '🔖', match: ['saved'] },
-  { path: 'settings', label: 'Settings', icon: '⚙️', match: ['settings'] },
-  { path: 'admin', label: 'Admin', icon: '🛡️', match: ['admin'] },
+const MENU_NAV: readonly (Omit<NavItem, 'label'> & { readonly labelKey: string; readonly icon: Icon3DName })[] = [
+  { path: 'explore', labelKey: 'nav.explore', icon: 'explore', match: ['explore'] },
+  { path: 'shorts', labelKey: 'nav.shorts', icon: 'shorts', match: ['shorts'] },
+  { path: 'marketplace', labelKey: 'nav.marketplace', icon: 'marketplace', match: ['marketplace'] },
+  { path: 'jobs', labelKey: 'nav.jobs', icon: 'jobs', match: ['jobs'] },
+  { path: 'friends', labelKey: 'nav.friends', icon: 'friends', match: ['friends'] },
+  { path: 'messages', labelKey: 'nav.messages', icon: 'messages', match: ['messages'] },
+  { path: 'communities', labelKey: 'nav.groups', icon: 'groups', match: ['communities', 'c'] },
+  { path: 'pages', labelKey: 'nav.pages', icon: 'pages', match: ['pages', 'p'] },
+  { path: 'notifications', labelKey: 'nav.notifications', icon: 'notifications', match: ['notifications'] },
+  { path: 'saved', labelKey: 'nav.saved', icon: 'saved', match: ['saved'] },
+  { path: 'settings', labelKey: 'nav.settings', icon: 'settings', match: ['settings'] },
+  { path: 'admin', labelKey: 'nav.admin', icon: 'admin', match: ['admin'] },
 ];
 
 function isActive(path: string, item: NavItem): boolean {
@@ -49,6 +51,7 @@ export function AppShell({
   headerAction,
   onNavigate,
 }: AppShellProps) {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
@@ -102,17 +105,19 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen]);
 
-  const nav = MENU_NAV.filter((item) => (item.path === 'admin' ? isAdmin || isModerator : true));
+  const nav = MENU_NAV.filter((item) => (item.path === 'admin' ? isAdmin || isModerator : true)).map(
+    (item) => ({ ...item, label: t(item.labelKey) }),
+  );
   const homeActive = isActive(currentPath, {
     path: 'feed',
-    label: 'Home',
-    icon: '',
+    label: t('nav.home'),
+    icon: 'home',
     match: ['feed', ''],
   });
   const meActive = isActive(currentPath, {
     path: 'me',
-    label: 'Me',
-    icon: '',
+    label: t('nav.me'),
+    icon: 'profile',
     match: ['u'],
   });
   const meHref = currentUserId ? `#/u/${currentUserId}` : '#/feed';
@@ -125,7 +130,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
-              aria-label="Open navigation menu"
+              aria-label={t('nav.menu.open')}
               aria-expanded={menuOpen}
               aria-controls="chatty-hamburger-menu"
               className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -144,7 +149,7 @@ export function AppShell({
               href="#/feed"
               onClick={() => onNavigate?.('feed')}
               className="flex min-w-0 items-center gap-2 sm:gap-3"
-              aria-label="Chatty home"
+              aria-label={t('nav.home.aria')}
             >
               <BrandMark className="h-9 w-auto drop-shadow-sm sm:h-11" />
             </a>
@@ -154,10 +159,10 @@ export function AppShell({
             {currentUserId && (
               <a
                 href={meHref}
-                aria-label="Your profile"
+                aria-label={t('nav.profile')}
                 className="hidden rounded-xl px-2 py-1.5 text-sm hover:bg-slate-100 sm:inline-flex dark:hover:bg-slate-800"
               >
-                👤
+                <Icon3D name="profile" className="size-6" decorative />
               </a>
             )}
             {headerAction}
@@ -169,7 +174,7 @@ export function AppShell({
         <div className="fixed inset-0 z-50 flex" role="presentation">
           <button
             type="button"
-            aria-label="Close navigation menu"
+            aria-label={t('nav.menu.close')}
             className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm"
             onClick={() => setMenuOpen(false)}
           />
@@ -177,7 +182,7 @@ export function AppShell({
             id="chatty-hamburger-menu"
             role="dialog"
             aria-modal="true"
-            aria-label="Chatty navigation"
+            aria-label={t('nav.menu.label')}
             className="relative z-10 flex h-full w-[17.5rem] max-w-[82vw] flex-col gap-1 overflow-y-auto border-r border-slate-200/80 bg-white p-4 shadow-2xl dark:border-slate-800/80 dark:bg-slate-950"
           >
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -185,20 +190,20 @@ export function AppShell({
                 href="#/feed"
                 onClick={() => setMenuOpen(false)}
                 className="flex min-w-0 items-center gap-2"
-                aria-label="Chatty home"
+                aria-label={t('nav.home.aria')}
               >
                 <BrandMark className="h-9 w-auto" />
               </a>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                aria-label="Close navigation menu"
+                aria-label={t('nav.menu.close')}
                 className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                ✕
+                <Icon3D name="close" className="size-5" decorative />
               </button>
             </div>
-            <nav aria-label="Main navigation" className="flex flex-col gap-1">
+            <nav aria-label={t('nav.main')} className="flex flex-col gap-1">
               {nav.map((item) => {
                 const active = isActive(currentPath, item);
                 const badge =
@@ -219,9 +224,7 @@ export function AppShell({
                         : 'flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium whitespace-nowrap text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                     }
                   >
-                    <span aria-hidden="true" className="w-5 text-center text-base">
-                      {item.icon}
-                    </span>
+                    <Icon3D name={item.icon} className="size-7" decorative />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
                     {badge > 0 && (
                       <span className="rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">
@@ -242,7 +245,7 @@ export function AppShell({
 
       {/* Mobile bottom navigation: only Home and Me. Other destinations live in the menu. */}
       <nav
-        aria-label="Mobile primary"
+        aria-label={t('nav.mobile')}
         className="sticky bottom-0 z-30 grid grid-cols-2 border-t border-slate-200/80 bg-white/95 backdrop-blur-md md:hidden dark:border-slate-800/80 dark:bg-slate-950/95"
       >
         <a
@@ -254,10 +257,8 @@ export function AppShell({
               : 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-500 dark:text-slate-400'
           }
         >
-          <span aria-hidden="true" className="text-lg leading-none">
-            🏠
-          </span>
-          <span className="truncate">Home</span>
+          <Icon3D name="home" className="size-7" decorative />
+          <span className="truncate">{t('nav.home')}</span>
         </a>
         <a
           href={meHref}
@@ -268,10 +269,8 @@ export function AppShell({
               : 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-500 dark:text-slate-400'
           }
         >
-          <span aria-hidden="true" className="text-lg leading-none">
-            👤
-          </span>
-          <span className="truncate">Me</span>
+          <Icon3D name="profile" className="size-7" decorative />
+          <span className="truncate">{t('nav.me')}</span>
         </a>
       </nav>
 
@@ -283,15 +282,15 @@ export function AppShell({
           </div>
           <div className="flex flex-wrap gap-3">
             <a href="#/legal/terms" className="hover:underline">
-              Terms
+              {t('footer.terms')}
             </a>
             <a href="#/legal/privacy" className="hover:underline">
-              Privacy
+              {t('footer.privacy')}
             </a>
             <a href="#/legal/guidelines" className="hover:underline">
-              Guidelines
+              {t('footer.guidelines')}
             </a>
-            <span>Built by Tech Vision DZ</span>
+            <span>{t('footer.built')}</span>
           </div>
         </div>
       </footer>

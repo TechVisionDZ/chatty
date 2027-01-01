@@ -501,6 +501,15 @@ data class HashtagOverview(
     val rank: Long?,
 )
 
+data class ActiveSession(
+    val sessionId: String,
+    val authSessionId: String?,
+    val platform: String,
+    val createdAt: String,
+    val lastSeenAt: String,
+    val isCurrent: Boolean = false,
+)
+
 data class UserPresenceStatus(
     val userId: String,
     val online: Boolean,

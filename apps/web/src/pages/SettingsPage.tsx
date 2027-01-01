@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { BrandMark } from '@/components/ui/Brand';
 import { Modal } from '@/components/ui/Modal';
@@ -19,22 +19,30 @@ import {
 } from '@/features/profile/api';
 import { fetchMyProfile } from '@/features/profile/api';
 import {
+  changePassword,
+  clearOtherPresenceSessions,
+  decodeAuthSessionId,
   DEFAULT_PREFERENCES,
   deactivateMyAccount,
   deleteMyAccount,
   exportMyData,
+  fetchMySessions,
   fetchNotificationPreferences,
   fetchPreferences,
   NOTIFICATION_GROUPS,
   reactivateMyAccount,
+  revokeMySession,
   saveNotificationPreference,
   savePreferences,
+  signOutAllDevices,
+  signOutOtherDevices,
+  type ActiveSession,
   type NotificationGroup,
   type PreferencesPatch,
   type UserPreferences,
 } from '@/features/settings/api';
 import { APP_INFO } from '@/lib/appInfo';
-import { errorMessage } from '@/lib/format';
+import { errorMessage, formatRelativeTime } from '@/lib/format';
 import { navigate } from '@/lib/router';
 import { applyTheme, type ThemePreference } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
@@ -66,6 +74,138 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const [browserPermission, setBrowserPermission] = useState<string>(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
   );
+  const [sessions, setSessions] = useState<readonly ActiveSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [currentAuthSessionId, setCurrentAuthSessionId] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const rows = await fetchMySessions();
+      setSessions(rows);
+    } catch {
+      // Session list is best-effort; the section shows an empty state on failure.
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadSessions = async () => {
+      try {
+        let authId: string | null = null;
+        const auth = supabase.auth as unknown as {
+          getSession?: () => Promise<{ data: { session: { access_token?: string } | null } }>;
+        };
+        if (typeof auth.getSession === 'function') {
+          const { data } = await auth.getSession();
+          authId = decodeAuthSessionId(data.session?.access_token);
+        }
+        if (active) {
+          setCurrentAuthSessionId(authId);
+        }
+        await refreshSessions();
+      } catch {
+        if (active) {
+          setSessionsLoading(false);
+        }
+      }
+    };
+    void loadSessions();
+    return () => {
+      active = false;
+    };
+  }, [refreshSessions, currentUserId]);
+
+  const handleRevokeSession = async (row: ActiveSession) => {
+    if (!row.auth_session_id) {
+      setError('This session cannot be revoked individually. Use "Log out of all other devices".');
+      return;
+    }
+    if (!window.confirm('Log out this device? It will need to sign in again.')) {
+      return;
+    }
+    setSessionBusy(true);
+    setError(null);
+    try {
+      const revoked = await revokeMySession(row.auth_session_id, currentAuthSessionId);
+      setNotice(
+        revoked
+          ? 'Device session revoked. That device must sign in again.'
+          : 'Session was already expired and has been removed.',
+      );
+      await refreshSessions();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
+  const handleLogoutOtherDevices = async () => {
+    if (!window.confirm('Log out all other devices? They will need to sign in again.')) {
+      return;
+    }
+    setSessionBusy(true);
+    setError(null);
+    try {
+      await signOutOtherDevices();
+      await clearOtherPresenceSessions(currentAuthSessionId).catch(() => 0);
+      setNotice('All other devices have been logged out. This device stays signed in.');
+      await refreshSessions();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
+  const handleLogoutAllDevices = async () => {
+    if (
+      !window.confirm(
+        'Log out of all devices, including this one? You will need to sign in again everywhere.',
+      )
+    ) {
+      return;
+    }
+    setSessionBusy(true);
+    setError(null);
+    try {
+      await signOutAllDevices();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+      setSessionBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (newPassword.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await changePassword(newPassword);
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setNotice('Password updated. Use the new password next time you sign in.');
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -556,6 +696,127 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
             Tip: open any profile to block or mute that account.
           </p>
         )}
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <h2 className="text-base font-semibold">Security &amp; Active Sessions</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Devices signed in to your account. Closing a session revokes its Supabase Auth refresh
+          token on the server; access stops when its token expires. The current device stays signed
+          in unless you choose to log out of all devices.
+        </p>
+        {sessionsLoading ? (
+          <p role="status" className="text-sm text-slate-500">
+            Loading sessions…
+          </p>
+        ) : sessions.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            No active sessions recorded yet. Session information appears after the app sends its
+            next heartbeat.
+          </p>
+        ) : (
+          <ul className="space-y-2 text-sm">
+            {sessions.map((row) => {
+              const isCurrent =
+                row.is_current === true ||
+                (row.auth_session_id !== null &&
+                  currentAuthSessionId !== null &&
+                  row.auth_session_id === currentAuthSessionId);
+              return (
+                <li
+                  key={row.session_id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/70 p-3 dark:border-slate-800/70"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-medium capitalize">
+                      {row.platform === 'web' ? 'Web browser' : row.platform}
+                      {isCurrent && (
+                        <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          This device
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      Last active {formatRelativeTime(row.last_seen_at)} · Signed in{' '}
+                      {new Date(row.created_at).toLocaleDateString()}
+                    </span>
+                  </span>
+                  {!isCurrent && (
+                    <button
+                      type="button"
+                      disabled={sessionBusy || !row.auth_session_id}
+                      onClick={() => void handleRevokeSession(row)}
+                      className={btnSecondary}
+                      title={
+                        row.auth_session_id
+                          ? 'Revoke this session'
+                          : 'This session has no auth id recorded; use Log out of all other devices'
+                      }
+                    >
+                      End session
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={sessionBusy}
+            onClick={() => void handleLogoutOtherDevices()}
+            className={btnSecondary}
+          >
+            Log out of all other devices
+          </button>
+          <button
+            type="button"
+            disabled={sessionBusy}
+            onClick={() => void handleLogoutAllDevices()}
+            className={btnDanger}
+          >
+            Log out of all devices
+          </button>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <h2 className="text-base font-semibold">Change password</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Choose a new password for your account. Other devices stay signed in.
+        </p>
+        <form onSubmit={(event) => void handleChangePassword(event)} className="space-y-3">
+          <label className="block">
+            <span className={labelClass}>New password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              className={inputClass}
+            />
+            <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
+              At least 8 characters.
+            </span>
+          </label>
+          <label className="block">
+            <span className={labelClass}>Confirm new password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirmNewPassword}
+              onChange={(event) => setConfirmNewPassword(event.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <button type="submit" disabled={passwordBusy} className={btnSecondary}>
+            {passwordBusy ? 'Updating…' : 'Update password'}
+          </button>
+        </form>
       </section>
 
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">

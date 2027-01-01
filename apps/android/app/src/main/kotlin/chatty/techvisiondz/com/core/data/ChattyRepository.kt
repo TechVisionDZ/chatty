@@ -1,5 +1,6 @@
 package chatty.techvisiondz.com.core.data
 
+import chatty.techvisiondz.com.core.model.ActiveSession
 import chatty.techvisiondz.com.core.model.Author
 import chatty.techvisiondz.com.core.model.BlockedOrMutedUser
 import chatty.techvisiondz.com.core.model.Comment
@@ -46,6 +47,7 @@ import chatty.techvisiondz.com.core.model.UserPreferences
 import chatty.techvisiondz.com.core.network.SupabaseClientInstance
 import chatty.techvisiondz.com.core.util.ChattyJson
 import chatty.techvisiondz.com.core.util.*
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
@@ -76,6 +78,10 @@ import java.util.UUID
  * Every operation maps directly to the existing `chatty` schema tables, RPCs and Storage buckets.
  * Responses are parsed from raw PostgREST JSON so no duplicate schema mirror is required.
  */
+private const val PROFILE_PUBLIC_COLUMNS =
+    "id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, " +
+        "following_count, website, verified, created_at, updated_at, is_vip, vip_title"
+
 class ChattyRepository {
     private val postgrest get() = SupabaseClientInstance.client.postgrest
 
@@ -97,6 +103,29 @@ class ChattyRepository {
 
     private suspend fun rpcScalar(name: String, params: JsonObject = buildJsonObject { }): String? =
         parseScalarString(rpc(name, params))
+
+    /**
+     * Only public profile columns are granted to signed-in clients by RLS column
+     * privileges. Never use `select *` on chatty.profiles: PostgREST returns
+     * "permission denied", which hides every author/seller/employer name.
+     */
+    private suspend fun selectProfiles(ids: Collection<String>): List<JsonObject> {
+        if (ids.isEmpty()) return emptyList()
+        val result = postgrest.from("chatty", "profiles")
+            .select(Columns.raw(PROFILE_PUBLIC_COLUMNS)) {
+                filter { isIn("id", ids.toList()) }
+            }
+        return parseJsonArray(result.data)
+    }
+
+    private suspend fun fetchProfileRow(userId: String): JsonObject? {
+        val result = postgrest.from("chatty", "profiles")
+            .select(Columns.raw(PROFILE_PUBLIC_COLUMNS)) {
+                filter { eq("id", userId) }
+                limit(1)
+            }
+        return parseJsonArray(result.data).firstOrNull()
+    }
 
     // ---------------------------------------------------------------------
     // Profiles and storage
@@ -230,7 +259,7 @@ class ChattyRepository {
 
     private suspend fun fetchAuthorMap(ids: Set<String>): Map<String, Author> {
         if (ids.isEmpty()) return emptyMap()
-        val rows = select("profiles") { filter { isIn("id", ids.toList()) } }
+        val rows = selectProfiles(ids)
         return rows.associate { row ->
             row.str("id") to Author(
                 id = row.str("id"),
@@ -1860,7 +1889,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val authorId = row.str("author_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", authorId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(authorId)
         }.getOrNull()
         val myLiked = runCatching {
             rpcArray("get_shorts_feed", buildJsonObject {
@@ -2004,7 +2033,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val sellerId = row.str("seller_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", sellerId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(sellerId)
         }.getOrNull()
         return MarketplaceListing(
             id = row.str("id"),
@@ -2180,7 +2209,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val employerId = row.str("employer_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", employerId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(employerId)
         }.getOrNull()
         val application = runCatching {
             select("job_applications") { filter { eq("job_id", jobId) }; limit(1) }.firstOrNull()
@@ -2522,11 +2551,55 @@ class ChattyRepository {
     // ---------------------------------------------------------------------
     // Presence Session & Status
     // ---------------------------------------------------------------------
-    suspend fun presenceHeartbeat(sessionId: String, platform: String = "android"): String =
+    suspend fun presenceHeartbeat(
+        sessionId: String,
+        platform: String = "android",
+        authSessionId: String? = currentAuthSessionId(),
+    ): String =
         rpc("presence_heartbeat", buildJsonObject {
             put("p_session_id", sessionId)
             put("p_platform", platform)
+            if (!authSessionId.isNullOrBlank()) put("p_auth_session_id", authSessionId)
         })
+
+    fun currentAuthSessionId(): String? =
+        authSessionIdFromToken(SupabaseClientInstance.client.auth.currentSessionOrNull()?.accessToken)
+
+    suspend fun listMySessions(): List<ActiveSession> =
+        rpcArray("list_my_sessions").map {
+            ActiveSession(
+                sessionId = it.str("session_id"),
+                authSessionId = it.strOrNull("auth_session_id"),
+                platform = it.strOrNull("platform") ?: "android",
+                createdAt = it.str("created_at"),
+                lastSeenAt = it.str("last_seen_at"),
+                isCurrent = it.bool("is_current"),
+            )
+        }
+
+    suspend fun revokeMySession(authSessionId: String, currentAuthSessionId: String?): Boolean =
+        rpcScalar(
+            "revoke_my_session",
+            buildJsonObject {
+                put("p_auth_session_id", authSessionId)
+                if (!currentAuthSessionId.isNullOrBlank()) {
+                    put("p_current_auth_session_id", currentAuthSessionId)
+                }
+            },
+        ) == "true"
+
+    suspend fun clearOtherPresenceSessions(currentAuthSessionId: String?) {
+        runCatching {
+            rpc(
+                "clear_other_presence_sessions",
+                buildJsonObject {
+                    if (!currentAuthSessionId.isNullOrBlank()) {
+                        put("p_current_auth_session_id", currentAuthSessionId)
+                    }
+                },
+            )
+        }
+    }
 
     suspend fun presenceEnd(sessionId: String) {
         runCatching {

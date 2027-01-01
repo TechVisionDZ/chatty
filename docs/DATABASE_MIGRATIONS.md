@@ -24,11 +24,32 @@ earlier Phase 3 work and were not modified here; files `07`–`12` were added in
 powershell -NoProfile -ExecutionPolicy Bypass -File supabase\tests\run-local-tests.ps1 -PgBin 'C:\Program Files\PostgreSQL\17\bin'
 ```
 
-The runner creates a temporary trusted PostgreSQL 17 cluster on a free loopback port, applies
+The runner creates a temporary trusted PostgreSQL cluster on a free loopback port, applies
 `supabase/tests/local_bootstrap.sql` (stand-ins for `auth`, `storage`, and roles), seeds a stale
 counter fixture and runs reconciliation assertions around migration `000006`, applies every
-migration in filename order, then runs `social_graph_rpc_test.sql`, `features_rls_test.sql`, and
-`run-concurrency-tests.mjs`. The cluster is removed on exit.
+migration in filename order, then runs `social_graph_rpc_test.sql`, `features_rls_test.sql`,
+`session_security_test.sql`, the read-only deployment verification scripts (`verify_13`–`15`,
+`verify_22`–`30`), and `run-concurrency-tests.mjs`. The cluster is removed on exit.
+
+## Migrations 13–30
+
+Migrations `13`–`28` deliver push tokens, social/privacy features, profile privacy, verification,
+shorts, marketplace (free, no fees), jobs, presence, admin account/content controls and hashtags.
+Migration `29` adds registration profile fields, updates the signup trigger, restores the
+`profiles_public` masking view, and adds session tracking/revocation RPCs. Migration `30` hardens
+session management: the current session id is read from the JWT `session_id` claim instead of
+client parameters; `revoke_my_session` verifies ownership in `auth.sessions`, deletes refresh
+tokens and the session row, never swallets errors, and refuses to revoke the current session. It
+also revokes migration 19's stale anonymous column grants on `chatty.profiles`.
+
+Supabase Auth access tokens stay valid until their normal expiry after revocation; refresh tokens
+are deleted immediately so the revoked device cannot renew its access token.
+
+Remote deployment uses `.github/workflows/deploy-supabase-migrations.yml` only. The planner
+supports versions `13`–`30` with dependency checks; deploy pending migrations in order (for example
+`23-30` once `22` is recorded, or `29-30` once `28` is recorded). Each migration is followed by a
+read-only `verify_<suffix>.sql` check before history is recorded. Never apply SQL manually to
+production and never modify an already applied migration.
 
 ## Applying remotely (owner action, not performed)
 

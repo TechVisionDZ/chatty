@@ -16,10 +16,13 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pages
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -31,12 +34,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,6 +150,7 @@ private data class DrawerDestination(
 private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
     val stack = remember { mutableStateListOf<ChattyScreen>(ChattyScreen.Feed) }
     val current = stack.last()
+    var showLogoutConfirm by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val repo = remember { chatty.techvisiondz.com.core.data.ChattyRepository() }
@@ -241,6 +248,16 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 12.dp),
                         )
                     }
+                    NavigationDrawerItem(
+                        label = { Text("Log out", maxLines = 1) },
+                        icon = { Icon(Icons.Filled.Logout, contentDescription = "Log out") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showLogoutConfirm = true
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
                 }
             }
         },
@@ -402,6 +419,7 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                             viewerId = userId,
                             onBack = { back() },
                             onDeleted = onSignOut,
+                            onLoggedOut = onSignOut,
                             onOpenModeration = { navigate(ChattyScreen.Moderation) },
                             onOpenPrivacy = { navigate(ChattyScreen.Legal("privacy")) },
                             onOpenTerms = { navigate(ChattyScreen.Legal("terms")) },
@@ -438,6 +456,26 @@ private fun ChattyShell(userId: String, onSignOut: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("Log out of Chatty?") },
+            text = { Text("You will be signed out on this device. Your saved posts and settings stay in your account.") },
+            confirmButton = {
+                Button(onClick = {
+                    showLogoutConfirm = false
+                    scope.launch {
+                        runCatching { repo.presenceEnd(sessionId) }
+                        onSignOut()
+                    }
+                }) { Text("Log out") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

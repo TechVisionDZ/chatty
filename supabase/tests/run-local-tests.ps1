@@ -140,6 +140,28 @@ try {
 
     Invoke-SqlFile -File (Join-Path $PSScriptRoot 'social_graph_rpc_test.sql') -Label 'social_graph_rpc_test'
     Invoke-SqlFile -File (Join-Path $PSScriptRoot 'features_rls_test.sql') -Label 'features_rls_test'
+    Invoke-SqlFile -File (Join-Path $PSScriptRoot 'session_security_test.sql') -Label 'session_security_test'
+
+    $verifyDir = Join-Path $repoRoot '.github\scripts\supabase-migrations'
+    foreach ($version in @('13', '14', '15', '22', '23', '24', '25', '26', '27', '28', '29', '30')) {
+        $verifyFile = Join-Path $verifyDir "verify_${version}.sql"
+        if (-not (Test-Path -LiteralPath $verifyFile)) { continue }
+        $verifyOut = Join-Path $tempRoot "chatty-verify-$runId-$version.out"
+        & $psql @conn -A -t -f $verifyFile *> $verifyOut
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "FAIL: verify_${version}.sql"
+            Get-Content -LiteralPath $verifyOut
+            throw "verify_${version}.sql failed (exit code $LASTEXITCODE)"
+        }
+        $verifyText = Get-Content -LiteralPath $verifyOut -Raw
+        if ($verifyText -notmatch "CHATTY_DEPLOY_VERIFY_${version}_OK") {
+            Write-Host "FAIL: verify_${version}.sql marker"
+            Get-Content -LiteralPath $verifyOut
+            throw "verify_${version}.sql did not return the OK marker"
+        }
+        Remove-Item -LiteralPath $verifyOut -ErrorAction SilentlyContinue
+        Write-Host "PASS: verify_${version}.sql"
+    }
 
     $node = Get-Command node -ErrorAction Stop
     $previousEnv = @{

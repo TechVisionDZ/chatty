@@ -70,6 +70,14 @@ const verifyFiles = [
   'verify_history.sql',
   'verify_15_not_applied.sql',
   'verify_22.sql',
+  'verify_23.sql',
+  'verify_24.sql',
+  'verify_25.sql',
+  'verify_26.sql',
+  'verify_27.sql',
+  'verify_28.sql',
+  'verify_29.sql',
+  'verify_30.sql',
 ];
 
 test('all verification SQL files are SELECT-only and read-only compatible', () => {
@@ -110,6 +118,14 @@ test('verification SQL files return exact success and clear failure markers', ()
       'CHATTY_RECOVERY_15_ABSENT_FAILED',
     ],
     'verify_22.sql': ['CHATTY_DEPLOY_VERIFY_22_OK', 'CHATTY_DEPLOY_VERIFY_22_FAILED'],
+    'verify_23.sql': ['CHATTY_DEPLOY_VERIFY_23_OK', 'CHATTY_DEPLOY_VERIFY_23_FAILED'],
+    'verify_24.sql': ['CHATTY_DEPLOY_VERIFY_24_OK', 'CHATTY_DEPLOY_VERIFY_24_FAILED'],
+    'verify_25.sql': ['CHATTY_DEPLOY_VERIFY_25_OK', 'CHATTY_DEPLOY_VERIFY_25_FAILED'],
+    'verify_26.sql': ['CHATTY_DEPLOY_VERIFY_26_OK', 'CHATTY_DEPLOY_VERIFY_26_FAILED'],
+    'verify_27.sql': ['CHATTY_DEPLOY_VERIFY_27_OK', 'CHATTY_DEPLOY_VERIFY_27_FAILED'],
+    'verify_28.sql': ['CHATTY_DEPLOY_VERIFY_28_OK', 'CHATTY_DEPLOY_VERIFY_28_FAILED'],
+    'verify_29.sql': ['CHATTY_DEPLOY_VERIFY_29_OK', 'CHATTY_DEPLOY_VERIFY_29_FAILED'],
+    'verify_30.sql': ['CHATTY_DEPLOY_VERIFY_30_OK', 'CHATTY_DEPLOY_VERIFY_30_FAILED'],
   };
   for (const [name, markers] of Object.entries(expectedMarkers)) {
     const raw = fs.readFileSync(path.join(SCRIPT_DIR, name), 'utf8');

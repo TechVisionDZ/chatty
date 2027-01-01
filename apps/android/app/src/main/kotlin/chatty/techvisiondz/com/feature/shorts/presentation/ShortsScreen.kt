@@ -141,6 +141,13 @@ fun ShortsRoute(
                 uploading = true
                 scope.launch {
                     runCatching {
+                        val allowedMimes = listOf("video/mp4", "video/webm", "video/quicktime")
+                        if (file.bytes.size > 100 * 1024 * 1024) {
+                            throw IllegalArgumentException("Video must be 100 MB or smaller.")
+                        }
+                        if (file.mime.isNotBlank() && file.mime !in allowedMimes) {
+                            throw IllegalArgumentException("Video must be MP4, WebM or MOV.")
+                        }
                         val uploaded = repo.uploadPublicMedia(
                             bucket = "shorts",
                             userId = viewerId,
@@ -404,6 +411,7 @@ fun ShortsRoute(
                                 .onSuccess {
                                     commentText = ""
                                     comments = repo.getShortComments(short.id)
+                                    commentsFor = short.copy(commentsCount = short.commentsCount + 1)
                                     reload()
                                 }
                                 .onFailure { error = it.userMessage() }

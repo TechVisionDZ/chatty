@@ -77,6 +77,21 @@ export async function uploadShortVideo(
   thumbnail: File | null,
   caption: string,
 ): Promise<string> {
+  const allowedTypes = ['video/mp4', 'video/webm', 'video/quicktime'];
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error('Video must be MP4, WebM or MOV.');
+  }
+  if (file.size > 100 * 1024 * 1024) {
+    throw new Error('Video must be 100 MB or smaller.');
+  }
+  if (thumbnail) {
+    if (!thumbnail.type.startsWith('image/')) {
+      throw new Error('Thumbnail must be an image.');
+    }
+    if (thumbnail.size > 5 * 1024 * 1024) {
+      throw new Error('Thumbnail must be 5 MB or smaller.');
+    }
+  }
   const media = await uploadPublicMedia('shorts', userId, file);
   let thumbnailUrl: string | null = null;
   if (thumbnail) {

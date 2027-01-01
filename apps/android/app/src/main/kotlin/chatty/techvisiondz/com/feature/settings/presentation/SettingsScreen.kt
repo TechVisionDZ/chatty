@@ -38,6 +38,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.R
 import chatty.techvisiondz.com.core.data.ChattyRepository
+import chatty.techvisiondz.com.core.model.ActiveSession
 import chatty.techvisiondz.com.core.model.BlockedOrMutedUser
 import chatty.techvisiondz.com.core.model.UserPreferences
 import chatty.techvisiondz.com.core.ui.ErrorBanner
@@ -45,7 +46,11 @@ import chatty.techvisiondz.com.core.ui.LabeledCheckbox
 import chatty.techvisiondz.com.core.ui.LoadingRow
 import chatty.techvisiondz.com.core.ui.ScreenHeader
 import chatty.techvisiondz.com.core.ui.UserRow
+import chatty.techvisiondz.com.core.util.formatRelative
 import chatty.techvisiondz.com.core.util.userMessage
+import chatty.techvisiondz.com.feature.auth.data.SupabaseAuthRepository
+import chatty.techvisiondz.com.feature.auth.domain.repository.AuthRepository
+import chatty.techvisiondz.com.feature.auth.presentation.AuthField
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,6 +77,8 @@ data class SettingsUiState(
     val blocked: List<BlockedOrMutedUser> = emptyList(),
     val muted: List<BlockedOrMutedUser> = emptyList(),
     val roles: Set<String> = emptySet(),
+    val sessions: List<ActiveSession> = emptyList(),
+    val currentAuthSessionId: String? = null,
     val exportJson: String? = null,
     val isLoading: Boolean = true,
     val isBusy: Boolean = false,
@@ -81,6 +88,7 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val viewerId: String,
     private val repo: ChattyRepository = ChattyRepository(),
+    private val authRepository: AuthRepository = SupabaseAuthRepository(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -99,7 +107,9 @@ class SettingsViewModel(
                 val blocked = runCatching { repo.listBlockedUsers() }.getOrDefault(emptyList())
                 val muted = runCatching { repo.listMutedUsers() }.getOrDefault(emptyList())
                 val roles = runCatching { repo.fetchMyRoles(viewerId) }.getOrDefault(emptySet())
-                SettingsBundle(prefs, notificationPrefs, blocked, muted, roles)
+                val sessions = runCatching { repo.listMySessions() }.getOrDefault(emptyList())
+                val currentAuthSessionId = runCatching { repo.currentAuthSessionId() }.getOrNull()
+                SettingsBundle(prefs, notificationPrefs, blocked, muted, roles, sessions, currentAuthSessionId)
             }.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
@@ -108,6 +118,8 @@ class SettingsViewModel(
                         blocked = bundle.blocked,
                         muted = bundle.muted,
                         roles = bundle.roles,
+                        sessions = bundle.sessions,
+                        currentAuthSessionId = bundle.currentAuthSessionId,
                         isLoading = false,
                         message = null,
                     )
@@ -124,6 +136,8 @@ class SettingsViewModel(
         val blocked: List<BlockedOrMutedUser>,
         val muted: List<BlockedOrMutedUser>,
         val roles: Set<String>,
+        val sessions: List<ActiveSession>,
+        val currentAuthSessionId: String?,
     )
 
     fun savePreferences(transform: (UserPreferences) -> UserPreferences) {
@@ -209,6 +223,78 @@ class SettingsViewModel(
         }
     }
 
+    fun changePassword(newPassword: String, confirmPassword: String) {
+        val validation = when {
+            newPassword.length < 8 -> "Password must be at least 8 characters."
+            newPassword != confirmPassword -> "Passwords do not match."
+            else -> null
+        }
+        if (validation != null) {
+            _uiState.update { it.copy(message = validation) }
+            return
+        }
+        _uiState.update { it.copy(isBusy = true, message = null) }
+        viewModelScope.launch {
+            authRepository.updatePassword(newPassword)
+                .onSuccess { _uiState.update { it.copy(isBusy = false, message = "Password updated.") } }
+                .onFailure { cause -> _uiState.update { it.copy(isBusy = false, message = cause.userMessage()) } }
+        }
+    }
+
+    fun revokeSession(session: ActiveSession) {
+        val authId = session.authSessionId
+        if (authId.isNullOrBlank()) {
+            _uiState.update { it.copy(message = "This session cannot be revoked individually. Use Log out of all other devices.") }
+            return
+        }
+        _uiState.update { it.copy(isBusy = true) }
+        viewModelScope.launch {
+            runCatching { repo.revokeMySession(authId, _uiState.value.currentAuthSessionId) }
+                .onSuccess { revoked ->
+                    _uiState.update {
+                        it.copy(
+                            isBusy = false,
+                            message = if (revoked) "Device session revoked. That device must sign in again."
+                            else "Session was already expired and has been removed.",
+                        )
+                    }
+                    load()
+                }
+                .onFailure { cause -> _uiState.update { it.copy(isBusy = false, message = cause.userMessage()) } }
+        }
+    }
+
+    fun logoutOtherDevices() {
+        _uiState.update { it.copy(isBusy = true) }
+        viewModelScope.launch {
+            runCatching {
+                authRepository.signOutOthers().getOrThrow()
+                repo.clearOtherPresenceSessions(_uiState.value.currentAuthSessionId)
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isBusy = false,
+                        message = "All other devices have been logged out. This device stays signed in.",
+                    )
+                }
+                load()
+            }.onFailure { cause -> _uiState.update { it.copy(isBusy = false, message = cause.userMessage()) } }
+        }
+    }
+
+    fun logoutAllDevices(onLoggedOut: () -> Unit) {
+        _uiState.update { it.copy(isBusy = true) }
+        viewModelScope.launch {
+            runCatching {
+                authRepository.signOutAll().getOrThrow()
+                repo.clearOtherPresenceSessions(null)
+            }.onSuccess {
+                _uiState.update { it.copy(isBusy = false) }
+                onLoggedOut()
+            }.onFailure { cause -> _uiState.update { it.copy(isBusy = false, message = cause.userMessage()) } }
+        }
+    }
+
     fun clearMessage() = _uiState.update { it.copy(message = null) }
 }
 
@@ -217,6 +303,7 @@ fun SettingsRoute(
     viewerId: String,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
+    onLoggedOut: () -> Unit = {},
     onOpenModeration: () -> Unit,
     onOpenPrivacy: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
@@ -240,6 +327,10 @@ fun SettingsRoute(
         onDeactivate = viewModel::deactivate,
         onReactivate = viewModel::reactivate,
         onDelete = { viewModel.deleteAccount(onDeleted) },
+        onChangePassword = viewModel::changePassword,
+        onRevokeSession = viewModel::revokeSession,
+        onLogoutOtherDevices = viewModel::logoutOtherDevices,
+        onLogoutAllDevices = { viewModel.logoutAllDevices(onLoggedOut) },
         onOpenModeration = onOpenModeration,
         onOpenPrivacy = onOpenPrivacy,
         onOpenTerms = onOpenTerms,
@@ -265,6 +356,10 @@ fun SettingsScreen(
     onDeactivate: () -> Unit,
     onReactivate: () -> Unit,
     onDelete: () -> Unit,
+    onChangePassword: (String, String) -> Unit = { _, _ -> },
+    onRevokeSession: (ActiveSession) -> Unit = {},
+    onLogoutOtherDevices: () -> Unit = {},
+    onLogoutAllDevices: () -> Unit = {},
     onOpenModeration: () -> Unit,
     onOpenPrivacy: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
@@ -276,6 +371,11 @@ fun SettingsScreen(
 ) {
     var confirmDeactivate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmLogoutOthers by remember { mutableStateOf(false) }
+    var confirmLogoutAll by remember { mutableStateOf(false) }
+    var confirmRevoke by remember { mutableStateOf<ActiveSession?>(null) }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmNewPassword by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val prefs = state.preferences
     Column(Modifier.fillMaxSize()) {
@@ -410,6 +510,94 @@ fun SettingsScreen(
                 }
             }
             item {
+                SettingsSection("Security & Active Sessions") {
+                    Text(
+                        "Devices signed in to your account. Closing a session revokes its Supabase Auth refresh token on the server; access stops when its token expires. The current device stays signed in unless you log out of all devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.sessions.isEmpty()) {
+                        Text(
+                            "No active sessions recorded yet. Session information appears after the next heartbeat.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.sessions.forEach { session ->
+                        val isCurrent = session.isCurrent ||
+                            (session.authSessionId != null &&
+                                session.authSessionId == state.currentAuthSessionId)
+                        val platformLabel = if (session.platform == "web") "Web browser" else session.platform.replaceFirstChar { it.uppercase() }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (isCurrent) "$platformLabel · This device" else platformLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "Last active ${formatRelative(session.lastSeenAt).ifBlank { "now" }} · Signed in ${session.createdAt.take(10)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!isCurrent) {
+                                TextButton(
+                                    onClick = { confirmRevoke = session },
+                                    enabled = !state.isBusy && !session.authSessionId.isNullOrBlank(),
+                                ) { Text("End session") }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(onClick = { confirmLogoutOthers = true }, enabled = !state.isBusy) {
+                            Text("Log out other devices", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(onClick = { confirmLogoutAll = true }, enabled = !state.isBusy) {
+                            Text("Log out all devices", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsSection("Change password") {
+                    Text(
+                        "Choose a new password for your account. Other devices stay signed in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    AuthField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = "New password",
+                        isPassword = true,
+                        supportingText = "At least 8 characters.",
+                    )
+                    AuthField(
+                        value = confirmNewPassword,
+                        onValueChange = { confirmNewPassword = it },
+                        label = "Confirm new password",
+                        isPassword = true,
+                    )
+                    Button(
+                        onClick = {
+                            onChangePassword(newPassword, confirmNewPassword)
+                            newPassword = ""
+                            confirmNewPassword = ""
+                        },
+                        enabled = !state.isBusy && newPassword.isNotEmpty(),
+                    ) { Text("Update password") }
+                }
+            }
+            item {
                 SettingsSection("Data and account") {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -476,6 +664,39 @@ fun SettingsScreen(
                 Button(onClick = { confirmDeactivate = false; onDeactivate() }) { Text("Deactivate") }
             },
             dismissButton = { TextButton(onClick = { confirmDeactivate = false }) { Text("Cancel") } },
+        )
+    }
+    confirmRevoke?.let { session ->
+        AlertDialog(
+            onDismissRequest = { confirmRevoke = null },
+            title = { Text("Log out this device?") },
+            text = { Text("This revokes the session on the server. That device will need to sign in again.") },
+            confirmButton = {
+                Button(onClick = { confirmRevoke = null; onRevokeSession(session) }) { Text("Log out device") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRevoke = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmLogoutOthers) {
+        AlertDialog(
+            onDismissRequest = { confirmLogoutOthers = false },
+            title = { Text("Log out all other devices?") },
+            text = { Text("Every other device will need to sign in again. This device stays signed in.") },
+            confirmButton = {
+                Button(onClick = { confirmLogoutOthers = false; onLogoutOtherDevices() }) { Text("Log out others") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogoutOthers = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmLogoutAll) {
+        AlertDialog(
+            onDismissRequest = { confirmLogoutAll = false },
+            title = { Text("Log out of all devices?") },
+            text = { Text("You will be signed out everywhere, including this device, and must sign in again.") },
+            confirmButton = {
+                Button(onClick = { confirmLogoutAll = false; onLogoutAllDevices() }) { Text("Log out everywhere") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogoutAll = false }) { Text("Cancel") } },
         )
     }
     if (confirmDelete) {

@@ -40,11 +40,16 @@ export async function fetchProfile(userId: string): Promise<UserProfile> {
 }
 
 export async function updateProfile(userId: string, patch: ProfilePatch): Promise<UserProfile> {
+  // Select only the public columns granted to signed-in users; `select('*')`
+  // fails with "permission denied for table profiles" because private columns
+  // (location, phone_number, ...) are intentionally not granted.
   const { data, error } = await supabase
     .from('profiles')
     .update(patch)
     .eq('id', userId)
-    .select('*')
+    .select(
+      'id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, following_count, website, verified, created_at, updated_at, is_vip, vip_title',
+    )
     .single();
 
   throwIfError(error);

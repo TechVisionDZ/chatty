@@ -8,6 +8,9 @@ import {
   V13,
   V14,
   V15,
+  V23,
+  V29,
+  V30,
   makeTempDir,
   removeTempDir,
   runScript,
@@ -204,6 +207,59 @@ test('planner verify accepts exact expected history and rejects mismatches', (t)
 });
 
 test('planner verifies all local migration versions exist', () => {
-  assert.equal(ALL_VERSIONS.length, 22);
+  assert.equal(ALL_VERSIONS.length, 30);
   assert.equal(BASELINE_VERSIONS.length, 12);
+});
+
+test('planner accepts 23-30 only when 22 is recorded remotely', (t) => {
+  const dir = makeTempDir();
+  withEnv(t, dir);
+  const before22 = writeStatus(
+    dir,
+    'before22.json',
+    statusPayload(ALL_VERSIONS.slice(0, 21)),
+  );
+  let result = runScript('deployment-plan.mjs', [
+    'plan',
+    before22,
+    path.join(dir, 'p1.json'),
+    '23-30',
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /requires migration 22/);
+
+  const after22 = writeStatus(dir, 'after22.json', statusPayload(ALL_VERSIONS.slice(0, 22)));
+  const planPath = path.join(dir, 'plan.json');
+  result = runScript('deployment-plan.mjs', ['plan', after22, planPath, '23-30']);
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  assert.deepEqual(
+    plan.selected.map((item) => item.version),
+    ALL_VERSIONS.slice(22),
+  );
+  assert.equal(plan.selected[0].version, V23);
+});
+
+test('planner accepts 29-30 only after 28 is applied and enforces the chain', (t) => {
+  const dir = makeTempDir();
+  withEnv(t, dir);
+  const after27 = writeStatus(dir, 'after27.json', statusPayload(ALL_VERSIONS.slice(0, 27)));
+  let result = runScript('deployment-plan.mjs', [
+    'plan',
+    after27,
+    path.join(dir, 'p1.json'),
+    '29-30',
+  ]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /requires migration 28/);
+
+  const after28 = writeStatus(dir, 'after28.json', statusPayload(ALL_VERSIONS.slice(0, 28)));
+  const planPath = path.join(dir, 'plan.json');
+  result = runScript('deployment-plan.mjs', ['plan', after28, planPath, '29-30']);
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  assert.deepEqual(
+    plan.selected.map((item) => item.version),
+    [V29, V30],
+  );
 });

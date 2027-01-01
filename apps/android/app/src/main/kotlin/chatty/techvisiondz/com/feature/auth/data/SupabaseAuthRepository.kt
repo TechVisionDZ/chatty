@@ -5,6 +5,9 @@ import chatty.techvisiondz.com.feature.auth.domain.model.AuthUser
 import chatty.techvisiondz.com.feature.auth.domain.repository.AuthRepository
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,15 +24,24 @@ class SupabaseAuthRepository : AuthRepository {
     private val _currentUser = MutableStateFlow<AuthUser?>(null)
     override val currentUser: StateFlow<AuthUser?> = _currentUser.asStateFlow()
 
+    private val _isRestoring = MutableStateFlow(true)
+    override val isRestoring: StateFlow<Boolean> = _isRestoring.asStateFlow()
+
     init {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 restoreSession()
+            } catch (e: Exception) {
+                // Ignore initialization session errors
+            } finally {
+                _isRestoring.value = false
+            }
+            try {
                 authClient.sessionStatus.collect { _ ->
                     updateCurrentUserFromSession()
                 }
             } catch (e: Exception) {
-                // Ignore initialization session errors
+                // Ignore session status collection errors
             }
         }
     }
@@ -75,6 +87,12 @@ class SupabaseAuthRepository : AuthRepository {
         password: String,
         username: String,
         displayName: String,
+        firstName: String,
+        lastName: String,
+        age: Int?,
+        gender: String,
+        phoneNumber: String,
+        country: String,
     ): Result<Unit> {
         return runCatching {
             authClient.signUpWith(Email) {
@@ -83,6 +101,12 @@ class SupabaseAuthRepository : AuthRepository {
                 this.data = buildJsonObject {
                     put("username", username)
                     put("display_name", displayName.ifBlank { username })
+                    put("first_name", firstName.trim())
+                    put("last_name", lastName.trim())
+                    if (age != null) put("age", age)
+                    if (gender.isNotBlank()) put("gender", gender)
+                    if (phoneNumber.isNotBlank()) put("phone_number", phoneNumber)
+                    if (country.isNotBlank()) put("country", country.trim())
                 }
             }
         }
@@ -94,10 +118,47 @@ class SupabaseAuthRepository : AuthRepository {
         }
     }
 
+    override suspend fun updatePassword(newPassword: String): Result<Unit> {
+        return runCatching {
+            authClient.updateUser {
+                password = newPassword
+            }
+        }
+    }
+
     override suspend fun signOut(): Result<Unit> {
         return runCatching {
             authClient.signOut()
             _currentUser.value = null
+        }
+    }
+
+    /**
+     * Revokes every other Supabase Auth session on the server (scope=others).
+     * The current device keeps its session.
+     */
+    override suspend fun signOutOthers(): Result<Unit> = runCatching {
+        logoutScope("others")
+    }
+
+    /** Revokes every Supabase Auth session for this account, including this device. */
+    override suspend fun signOutAll(): Result<Unit> = runCatching {
+        logoutScope("global")
+        runCatching { authClient.signOut() }
+        _currentUser.value = null
+    }
+
+    private suspend fun logoutScope(scope: String) {
+        val token = authClient.currentSessionOrNull()?.accessToken
+            ?: throw IllegalStateException("Not signed in")
+        val response = SupabaseClientInstance.httpClient.post(
+            "${SupabaseClientInstance.supabaseUrl}/auth/v1/logout?scope=$scope",
+        ) {
+            header("apikey", SupabaseClientInstance.supabaseKey)
+            header("Authorization", "Bearer $token")
+        }
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException("Logout failed (${response.status.value})")
         }
     }
 }

@@ -69,6 +69,15 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
   const [reportReason, setReportReason] = useState('scam');
   const [reportDetails, setReportDetails] = useState('');
   const [editStatus, setEditStatus] = useState<JobStatus>('open');
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCompany, setEditCompany] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editCategory, setEditCategory] = useState<string>(JOB_CATEGORIES[0]);
+  const [editSalaryMin, setEditSalaryMin] = useState('');
+  const [editSalaryMax, setEditSalaryMax] = useState('');
+  const [editCountry, setEditCountry] = useState('');
+  const [editCity, setEditCity] = useState('');
 
   // Create form state
   const [title, setTitle] = useState('');
@@ -172,6 +181,47 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
       setNotice('Job posted.');
       await load();
       await openDetail(id);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEdit = (row: JobListing) => {
+    setEditTitle(row.title);
+    setEditCompany(row.company_name);
+    setEditDescription(row.description);
+    setEditCategory(row.category || JOB_CATEGORIES[0]);
+    setEditSalaryMin(row.salary_min != null ? String(row.salary_min) : '');
+    setEditSalaryMax(row.salary_max != null ? String(row.salary_max) : '');
+    setEditCountry(row.country ?? '');
+    setEditCity(row.city ?? '');
+    setEditOpen(true);
+  };
+
+  const handleEditSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!detail) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateJob(detail.id, {
+        title: editTitle.trim(),
+        company_name: editCompany.trim(),
+        description: editDescription.trim(),
+        category: editCategory,
+        salary_min: editSalaryMin ? Number(editSalaryMin) : null,
+        salary_max: editSalaryMax ? Number(editSalaryMax) : null,
+        country: editCountry.trim() || null,
+        city: editCity.trim() || null,
+      });
+      setEditOpen(false);
+      setNotice('Job updated.');
+      await load();
+      await openDetail(detail.id);
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
@@ -743,6 +793,13 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
             {detail.employer_id === currentUserId && (
               <div className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(detail)}
+                    className={btnSecondary}
+                  >
+                    Edit job
+                  </button>
                   <select
                     value={editStatus}
                     onChange={(event) => setEditStatus(event.target.value as JobStatus)}
@@ -905,6 +962,57 @@ export function JobsPage({ currentUserId, jobId }: JobsPageProps) {
               <button type="submit" disabled={busy} className={btnPrimary}>
                 {busy ? 'Submitting…' : 'Submit application'}
               </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editOpen && detail && (
+        <Modal open title="Edit job" onClose={() => setEditOpen(false)}>
+          <form onSubmit={handleEditSubmit} className="space-y-3">
+            <label className="block">
+              <span className={labelClass}>Job title</span>
+              <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={150} required className={inputClass} />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelClass}>Company name</span>
+                <input value={editCompany} onChange={(e) => setEditCompany(e.target.value)} maxLength={150} required className={inputClass} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Category</span>
+                <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)} className={inputClass}>
+                  {JOB_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="block">
+              <span className={labelClass}>Description</span>
+              <textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} rows={4} required className={inputClass} />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <label className="block">
+                <span className={labelClass}>Salary min</span>
+                <input type="number" min="0" step="0.01" value={editSalaryMin} onChange={(e) => setEditSalaryMin(e.target.value)} className={inputClass} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Salary max</span>
+                <input type="number" min="0" step="0.01" value={editSalaryMax} onChange={(e) => setEditSalaryMax(e.target.value)} className={inputClass} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Country</span>
+                <input value={editCountry} onChange={(e) => setEditCountry(e.target.value)} className={inputClass} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>City</span>
+                <input value={editCity} onChange={(e) => setEditCity(e.target.value)} className={inputClass} />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditOpen(false)} className={btnSecondary}>Cancel</button>
+              <button type="submit" disabled={busy} className={btnPrimary}>{busy ? 'Saving…' : 'Save changes'}</button>
             </div>
           </form>
         </Modal>

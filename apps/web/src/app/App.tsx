@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 
 import { CookieConsent } from '@/components/CookieConsent';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AppShell } from '@/components/layout/AppShell';
-import { AuthScreen } from '@/features/auth';
+import { Modal } from '@/components/ui/Modal';
+import { AuthScreen, ResetPasswordScreen } from '@/features/auth';
 import { fetchMyRoles } from '@/features/profile/api';
 import {
+  decodeAuthSessionId,
   fetchPreferences,
   presenceEnd,
   presenceHeartbeat,
@@ -41,6 +43,15 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
   const userId = session.user.id;
   const location = useHashLocation();
   const [roles, setRoles] = useState({ isAdmin: false, isModerator: false });
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const authSessionId = useMemo(
+    () => decodeAuthSessionId(session.access_token),
+    [session.access_token],
+  );
+  // Stable per-auth-session device id; changes when the user signs in again.
+  const presenceSessionId = `web_${userId.slice(0, 8)}_${authSessionId ?? 'session'}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -66,32 +77,47 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
   }, [userId]);
 
   useEffect(() => {
-    const sessionId = `web_${userId.slice(0, 8)}_${Math.random().toString(36).substring(2, 9)}`;
     const sendHeartbeat = () => {
-      presenceHeartbeat(sessionId, 'web').catch(() => undefined);
+      presenceHeartbeat(presenceSessionId, 'web', authSessionId).catch(() => undefined);
     };
     sendHeartbeat();
     const timer = setInterval(sendHeartbeat, 45000);
 
     const handleUnload = () => {
-      presenceEnd(sessionId).catch(() => undefined);
+      presenceEnd(presenceSessionId).catch(() => undefined);
     };
     window.addEventListener('beforeunload', handleUnload);
 
     return () => {
       clearInterval(timer);
       window.removeEventListener('beforeunload', handleUnload);
-      presenceEnd(sessionId).catch(() => undefined);
+      presenceEnd(presenceSessionId).catch(() => undefined);
     };
-  }, [userId]);
+  }, [presenceSessionId, authSessionId]);
 
-  const handleSignOut = () => {
-    void supabase.auth.signOut().catch((cause: unknown) => {
+  const handleSignOut = async () => {
+    setSignOutBusy(true);
+    setSignOutError(null);
+    try {
+      // End this device's session only. Other devices stay signed in.
+      await presenceEnd(presenceSessionId).catch(() => undefined);
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) {
+        throw error;
+      }
+      setSignOutOpen(false);
+    } catch (cause: unknown) {
       logger.error('Sign out failed', {
         message: cause instanceof Error ? cause.message : 'unknown error',
       });
-    });
+      setSignOutError(
+        cause instanceof Error ? cause.message : 'Sign out failed. Please try again.',
+      );
+    } finally {
+      setSignOutBusy(false);
+    }
   };
+
 
   const segments = location.segments;
   const first = segments[0] ?? 'feed';
@@ -178,7 +204,10 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
         headerAction={
           <button
             type="button"
-            onClick={handleSignOut}
+            onClick={() => {
+              setSignOutError(null);
+              setSignOutOpen(true);
+            }}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Sign out
@@ -188,6 +217,37 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
         {page}
         <CookieConsent />
       </AppShell>
+      <Modal open={signOutOpen} title="Log out of Chatty?" onClose={() => setSignOutOpen(false)}>
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            You will be signed out on this device. Your saved posts and settings stay in your
+            account.
+          </p>
+          {signOutError && (
+            <p role="alert" className="rounded-lg bg-red-500/10 p-2 text-sm text-red-600 dark:text-red-400">
+              {signOutError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSignOutOpen(false)}
+              disabled={signOutBusy}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              disabled={signOutBusy}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            >
+              {signOutBusy ? 'Logging out…' : 'Log out'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </ErrorBoundary>
   );
 }
@@ -195,6 +255,7 @@ function AuthenticatedApp({ session }: { readonly session: Session }) {
 export function App() {
   // `undefined` means the initial session restore is still in flight.
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   useEffect(() => {
     applyTheme(readStoredTheme());
@@ -216,8 +277,13 @@ export function App() {
         }
       });
 
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (active) {
+        if (event === 'PASSWORD_RECOVERY') {
+          setPasswordRecovery(true);
+        } else if (event === 'SIGNED_OUT') {
+          setPasswordRecovery(false);
+        }
         setSession(nextSession);
       }
     });
@@ -236,6 +302,10 @@ export function App() {
         </p>
       </div>
     );
+  }
+
+  if (passwordRecovery) {
+    return <ResetPasswordScreen onDone={() => setPasswordRecovery(false)} />;
   }
 
   if (!session) {

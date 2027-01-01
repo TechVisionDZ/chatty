@@ -92,6 +92,21 @@ class ModerationViewModel(
         val authorId = report.targetAuthorId ?: throw IllegalStateException("This report has no target author.")
         repo.setUserSuspension(authorId, suspended, "Report: ${report.reason}")
     }
+
+    fun revealAnonymousAuthor(report: ModerationReport) {
+        viewModelScope.launch {
+            runCatching { repo.revealAnonymousAuthor(report.targetId) }
+                .onSuccess { author ->
+                    _uiState.update {
+                        it.copy(
+                            message = if (author == null) "No anonymous author was revealed for this post."
+                            else "Anonymous author: ${author.displayName} (@${author.username})",
+                        )
+                    }
+                }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
 }
 
 @Composable
@@ -108,6 +123,7 @@ fun ModerationRoute(
         onUpdateStatus = viewModel::updateStatus,
         onHideContent = viewModel::hideContent,
         onSuspendAuthor = viewModel::suspendAuthor,
+        onRevealAnonymousAuthor = viewModel::revealAnonymousAuthor,
     )
 }
 
@@ -120,6 +136,7 @@ fun ModerationScreen(
     onUpdateStatus: (ModerationReport, String) -> Unit = { _, _ -> },
     onHideContent: (ModerationReport, Boolean) -> Unit,
     onSuspendAuthor: (ModerationReport, Boolean) -> Unit,
+    onRevealAnonymousAuthor: (ModerationReport) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title = "Moderation queue", onBack = onBack, actions = {
@@ -188,6 +205,9 @@ fun ModerationScreen(
                             if (report.targetAuthorId != null) {
                                 TextButton(onClick = { onSuspendAuthor(report, true) }) { Text("Suspend author") }
                                 TextButton(onClick = { onSuspendAuthor(report, false) }) { Text("Unsuspend") }
+                            }
+                            if (report.targetType == "post") {
+                                TextButton(onClick = { onRevealAnonymousAuthor(report) }) { Text("Reveal author") }
                             }
                         }
                     }

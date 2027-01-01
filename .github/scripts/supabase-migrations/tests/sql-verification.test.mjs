@@ -61,6 +61,10 @@ test(
     const verify15 = readVerification('verify_15.sql');
     const verifyHistory = readVerification('verify_history.sql').replaceAll('__VERSION__', V14);
     const verify15Absent = readVerification('verify_15_not_applied.sql');
+    const laterVerifications = [23, 24, 25, 26, 27, 28, 29, 30]
+      .map((version) => readVerification(`verify_${version}.sql`))
+      .map((sql, index) => buildCaseSql(`verify_${index + 23}_ok`, sql))
+      .join('\n');
 
     const script = `
 BEGIN;
@@ -68,6 +72,7 @@ BEGIN;
 ${buildCaseSql('verify_13_ok', verify13)}
 ${buildCaseSql('verify_14_ok', verify14)}
 ${buildCaseSql('verify_15_ok', verify15)}
+${laterVerifications}
 
 SAVEPOINT sp_13_missing;
 DROP TABLE chatty.device_tokens CASCADE;
@@ -116,6 +121,9 @@ ROLLBACK;
     assert.equal(results.get('verify_13_ok'), 'CHATTY_DEPLOY_VERIFY_13_OK');
     assert.equal(results.get('verify_14_ok'), 'CHATTY_DEPLOY_VERIFY_14_OK');
     assert.equal(results.get('verify_15_ok'), 'CHATTY_DEPLOY_VERIFY_15_OK');
+    for (const version of [23, 24, 25, 26, 27, 28, 29, 30]) {
+      assert.equal(results.get(`verify_${version}_ok`), `CHATTY_DEPLOY_VERIFY_${version}_OK`);
+    }
     assert.match(results.get('verify_13_missing_table'), /^CHATTY_DEPLOY_VERIFY_13_FAILED:/);
     assert.match(results.get('verify_13_missing_table'), /chatty\.device_tokens/);
     assert.match(results.get('verify_14_missing_function'), /^CHATTY_DEPLOY_VERIFY_14_FAILED:/);

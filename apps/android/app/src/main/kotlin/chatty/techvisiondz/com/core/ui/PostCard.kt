@@ -20,14 +20,45 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chatty.techvisiondz.com.core.data.ChattyRepository
 import chatty.techvisiondz.com.core.model.Post
+import chatty.techvisiondz.com.core.model.PostReactionSummary
 import chatty.techvisiondz.com.core.util.formatCount
 import chatty.techvisiondz.com.core.util.formatRelative
+import kotlinx.coroutines.launch
+
+private val PostReactionOptions: List<Pair<String, String>> = listOf(
+    "like" to "👍",
+    "love" to "❤️",
+    "haha" to "😂",
+    "wow" to "😮",
+    "sad" to "😢",
+    "angry" to "😠",
+    "support" to "🤗",
+)
+
+private fun reactionEmoji(type: String): String =
+    PostReactionOptions.firstOrNull { it.first == type }?.second ?: type
+
+private fun adjustReactions(
+    current: List<PostReactionSummary>,
+    previous: String?,
+    next: String?,
+): List<PostReactionSummary> {
+    val counts = current.associate { it.type to it.count }.toMutableMap()
+    if (previous != null) counts[previous] = (counts[previous] ?: 1) - 1
+    if (next != null) counts[next] = (counts[next] ?: 0) + 1
+    return PostReactionOptions.mapNotNull { (type, _) ->
+        val count = counts[type] ?: 0
+        if (count > 0) PostReactionSummary(type, count) else null
+    }
+}
 
 data class PostActions(
     val onOpen: (Post) -> Unit = {},
@@ -52,6 +83,26 @@ fun PostCard(
     modifier: Modifier = Modifier,
 ) {
     var shareTarget by remember { mutableStateOf<Post?>(null) }
+    var reactionOpen by remember { mutableStateOf(false) }
+    var myReaction by remember(post.id, post.myReaction) { mutableStateOf(post.myReaction) }
+    var reactions by remember(post.id, post.reactions) { mutableStateOf(post.reactions) }
+    val scope = rememberCoroutineScope()
+    val repo = remember { ChattyRepository() }
+    fun chooseReaction(type: String) {
+        val next = if (myReaction == type) null else type
+        val previousReaction = myReaction
+        val previousReactions = reactions
+        myReaction = next
+        reactions = adjustReactions(reactions, previousReaction, next)
+        reactionOpen = false
+        scope.launch {
+            runCatching { repo.setPostReaction(post.id, next) }
+                .onFailure {
+                    myReaction = previousReaction
+                    reactions = previousReactions
+                }
+        }
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -199,6 +250,39 @@ fun PostCard(
                 }
                 TextButton(onClick = { actions.onBookmark(post) }) {
                     Text(if (post.bookmarked) "Saved" else "Save", maxLines = 1, softWrap = false)
+                }
+                TextButton(onClick = { reactionOpen = !reactionOpen }) {
+                    Text(myReaction?.let { "${reactionEmoji(it)} Reacted" } ?: "React", maxLines = 1, softWrap = false)
+                }
+            }
+            if (reactions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    reactions.forEach { summary ->
+                        TextButton(onClick = { chooseReaction(summary.type) }) {
+                            Text(
+                                "${reactionEmoji(summary.type)} ${formatCount(summary.count)}",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+            if (reactionOpen) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PostReactionOptions.forEach { (type, emoji) ->
+                        TextButton(onClick = { chooseReaction(type) }) {
+                            Text(if (myReaction == type) "●$emoji" else emoji, maxLines = 1, softWrap = false)
+                        }
+                    }
                 }
             }
             Row(

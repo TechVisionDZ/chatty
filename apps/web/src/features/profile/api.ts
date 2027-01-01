@@ -23,6 +23,8 @@ export const EXTENDED_PROFILE_FIELDS = [
   { key: 'city', label: 'City', kind: 'text' },
   { key: 'country', label: 'Country', kind: 'text' },
   { key: 'interests', label: 'Interests (comma separated)', kind: 'list' },
+  { key: 'age', label: 'Age', kind: 'text' },
+  { key: 'phone_number', label: 'Phone number (private, +country code)', kind: 'text' },
 ] as const;
 
 export type ExtendedProfileFieldKey = (typeof EXTENDED_PROFILE_FIELDS)[number]['key'];
@@ -57,6 +59,8 @@ export interface ExtendedProfile extends UserProfile {
   readonly city?: string | null;
   readonly country?: string | null;
   readonly interests?: readonly string[] | null;
+  readonly age?: number | null;
+  readonly phone_number?: string | null;
   readonly social_links?: readonly SocialLink[] | Readonly<Record<string, string>> | null;
   readonly privacy_settings?: PrivacySettings | null;
 }
@@ -82,6 +86,8 @@ export interface ProfileFormPatch {
   readonly city?: string | null;
   readonly country?: string | null;
   readonly interests?: string[] | null;
+  readonly age?: number | null;
+  readonly phone_number?: string | null;
   readonly social_links?: readonly SocialLink[];
   readonly privacy_settings?: PrivacySettings;
 }

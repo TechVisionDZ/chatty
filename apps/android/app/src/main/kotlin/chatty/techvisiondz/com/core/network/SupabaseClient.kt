@@ -3,7 +3,9 @@ package chatty.techvisiondz.com.core.network
 import chatty.techvisiondz.com.BuildConfig
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.FlowType
 import io.github.jan.supabase.auth.auth
+import chatty.techvisiondz.com.feature.auth.domain.model.AuthDeepLinks
 import io.github.jan.supabase.postgrest.Postgrest
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -33,7 +35,12 @@ object SupabaseClientInstance {
             supabaseUrl = supabaseUrl.ifBlank { "https://placeholder.supabase.co" },
             supabaseKey = supabaseKey.ifBlank { "placeholder-anon-key" },
         ) {
-            install(Auth)
+            install(Auth) {
+                // Native auth links use chatty://auth-callback/... and the PKCE flow.
+                scheme = AuthDeepLinks.SCHEME
+                host = AuthDeepLinks.HOST
+                flowType = FlowType.PKCE
+            }
             install(Postgrest) {
                 configureChattySchema()
             }

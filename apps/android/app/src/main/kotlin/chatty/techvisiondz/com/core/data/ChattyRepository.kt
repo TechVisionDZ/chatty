@@ -1,5 +1,6 @@
 package chatty.techvisiondz.com.core.data
 
+import chatty.techvisiondz.com.core.model.ActiveSession
 import chatty.techvisiondz.com.core.model.Author
 import chatty.techvisiondz.com.core.model.BlockedOrMutedUser
 import chatty.techvisiondz.com.core.model.Comment
@@ -25,9 +26,12 @@ import chatty.techvisiondz.com.core.model.MessageReaction
 import chatty.techvisiondz.com.core.model.ModerationReport
 import chatty.techvisiondz.com.core.model.NotificationItem
 import chatty.techvisiondz.com.core.model.PollOption
+import chatty.techvisiondz.com.core.model.PageMember
 import chatty.techvisiondz.com.core.model.PageSummary
 import chatty.techvisiondz.com.core.model.Post
 import chatty.techvisiondz.com.core.model.PostMedia
+import chatty.techvisiondz.com.core.model.PostReactionSummary
+import chatty.techvisiondz.com.core.model.RevealedAuthor
 import chatty.techvisiondz.com.core.model.ProfileDetail
 import chatty.techvisiondz.com.core.model.RecommendedAccount
 import chatty.techvisiondz.com.core.model.RecommendedGroup
@@ -46,6 +50,7 @@ import chatty.techvisiondz.com.core.model.UserPreferences
 import chatty.techvisiondz.com.core.network.SupabaseClientInstance
 import chatty.techvisiondz.com.core.util.ChattyJson
 import chatty.techvisiondz.com.core.util.*
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
@@ -76,6 +81,10 @@ import java.util.UUID
  * Every operation maps directly to the existing `chatty` schema tables, RPCs and Storage buckets.
  * Responses are parsed from raw PostgREST JSON so no duplicate schema mirror is required.
  */
+private const val PROFILE_PUBLIC_COLUMNS =
+    "id, username, display_name, bio, avatar_url, cover_url, is_private, followers_count, " +
+        "following_count, website, verified, created_at, updated_at, is_vip, vip_title"
+
 class ChattyRepository {
     private val postgrest get() = SupabaseClientInstance.client.postgrest
 
@@ -97,6 +106,29 @@ class ChattyRepository {
 
     private suspend fun rpcScalar(name: String, params: JsonObject = buildJsonObject { }): String? =
         parseScalarString(rpc(name, params))
+
+    /**
+     * Only public profile columns are granted to signed-in clients by RLS column
+     * privileges. Never use `select *` on chatty.profiles: PostgREST returns
+     * "permission denied", which hides every author/seller/employer name.
+     */
+    private suspend fun selectProfiles(ids: Collection<String>): List<JsonObject> {
+        if (ids.isEmpty()) return emptyList()
+        val result = postgrest.from("chatty", "profiles")
+            .select(Columns.raw(PROFILE_PUBLIC_COLUMNS)) {
+                filter { isIn("id", ids.toList()) }
+            }
+        return parseJsonArray(result.data)
+    }
+
+    private suspend fun fetchProfileRow(userId: String): JsonObject? {
+        val result = postgrest.from("chatty", "profiles")
+            .select(Columns.raw(PROFILE_PUBLIC_COLUMNS)) {
+                filter { eq("id", userId) }
+                limit(1)
+            }
+        return parseJsonArray(result.data).firstOrNull()
+    }
 
     // ---------------------------------------------------------------------
     // Profiles and storage
@@ -230,7 +262,7 @@ class ChattyRepository {
 
     private suspend fun fetchAuthorMap(ids: Set<String>): Map<String, Author> {
         if (ids.isEmpty()) return emptyMap()
-        val rows = select("profiles") { filter { isIn("id", ids.toList()) } }
+        val rows = selectProfiles(ids)
         return rows.associate { row ->
             row.str("id") to Author(
                 id = row.str("id"),
@@ -559,6 +591,14 @@ class ChattyRepository {
             order("position", Order.ASCENDING)
         }.groupBy { it.str("post_id") }
 
+        val reactionRowsByPost = if (allIds.isNotEmpty()) {
+            select("post_reactions") {
+                filter { isIn("post_id", allIds.toList()) }
+            }.groupBy { it.str("post_id") }
+        } else {
+            emptyMap()
+        }
+
         val liked = mutableSetOf<String>()
         val bookmarked = mutableSetOf<String>()
         val voted = mutableMapOf<String, String>()
@@ -638,6 +678,15 @@ class ChattyRepository {
                 votedOptionId = voted[id],
                 repost = row.strOrNull("repost_of")?.let { nestedById[it] },
                 quoted = row.strOrNull("quoted_post_id")?.let { nestedById[it] },
+                reactions = reactionRowsByPost[id].orEmpty()
+                    .map { it.strOrNull("reaction_type").orEmpty() }
+                    .filter { it.isNotBlank() }
+                    .groupingBy { it }
+                    .eachCount()
+                    .map { (type, count) -> PostReactionSummary(type, count) },
+                myReaction = reactionRowsByPost[id].orEmpty()
+                    .firstOrNull { viewerId != null && it.strOrNull("user_id") == viewerId }
+                    ?.strOrNull("reaction_type"),
             )
         }
 
@@ -747,6 +796,42 @@ class ChattyRepository {
 
     suspend fun repost(postId: String) {
         createPost(content = "", repostOf = postId)
+        // Match the Web client: a repost also records a feed share.
+        runCatching { recordPostShare(postId, "feed", null) }
+    }
+
+    suspend fun setPostReaction(postId: String, reaction: String?) {
+        rpc(
+            "set_post_reaction",
+            buildJsonObject {
+                put("p_post_id", postId)
+                if (reaction == null) put("p_reaction_type", null as String?)
+                else put("p_reaction_type", reaction)
+            },
+        )
+    }
+
+    suspend fun recordPostShare(postId: String, targetType: String, targetId: String?) {
+        rpc(
+            "share_post",
+            buildJsonObject {
+                put("p_post_id", postId)
+                put("p_target_type", targetType)
+                if (targetId == null) put("p_target_id", null as String?)
+                else put("p_target_id", targetId)
+            },
+        )
+    }
+
+    suspend fun revealAnonymousAuthor(postId: String): RevealedAuthor? {
+        val row = rpcArray("reveal_anonymous_author", buildJsonObject { put("p_post_id", postId) })
+            .firstOrNull() ?: return null
+        return RevealedAuthor(
+            authorId = row.strOrNull("author_id") ?: row.strOrNull("id") ?: return null,
+            username = row.strOrNull("username") ?: "unknown",
+            displayName = row.strOrNull("display_name") ?: "Unavailable account",
+            avatarUrl = row.strOrNull("avatar_url"),
+        )
     }
 
     suspend fun unrepost(originalPostId: String, userId: String) {
@@ -1085,6 +1170,7 @@ class ChattyRepository {
                     username = profile?.username ?: "unknown",
                     displayName = profile?.displayName ?: "Unavailable account",
                     avatarUrl = profile?.avatarUrl,
+                    role = row.strOrNull("role") ?: "member",
                 )
             }
             val other = memberRows.map { it.str("user_id") }.firstOrNull { it != userId }?.let { profiles[it] }
@@ -1245,6 +1331,28 @@ class ChattyRepository {
 
     suspend fun leaveConversation(conversationId: String) {
         rpc("leave_conversation", buildJsonObject { put("p_conversation_id", conversationId) })
+    }
+
+    suspend fun addConversationMembers(conversationId: String, userIds: List<String>): Int {
+        val json = rpc(
+            "add_conversation_members",
+            buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_user_ids", JsonArray(userIds.map { JsonPrimitive(it) }))
+            },
+        )
+        return json.trim().trim('"').toIntOrNull() ?: 0
+    }
+
+    suspend fun setConversationMemberRole(conversationId: String, userId: String, role: String) {
+        rpc(
+            "set_conversation_member_role",
+            buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_user_id", userId)
+                put("p_role", role)
+            },
+        )
     }
 
     suspend fun setConversationMuted(conversationId: String, userId: String, muted: Boolean) {
@@ -1860,7 +1968,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val authorId = row.str("author_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", authorId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(authorId)
         }.getOrNull()
         val myLiked = runCatching {
             rpcArray("get_shorts_feed", buildJsonObject {
@@ -2004,7 +2112,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val sellerId = row.str("seller_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", sellerId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(sellerId)
         }.getOrNull()
         return MarketplaceListing(
             id = row.str("id"),
@@ -2180,7 +2288,7 @@ class ChattyRepository {
         }.getOrNull() ?: return null
         val employerId = row.str("employer_id")
         val profile = runCatching {
-            select("profiles") { filter { eq("id", employerId) }; limit(1) }.firstOrNull()
+            fetchProfileRow(employerId)
         }.getOrNull()
         val application = runCatching {
             select("job_applications") { filter { eq("job_id", jobId) }; limit(1) }.firstOrNull()
@@ -2489,6 +2597,48 @@ class ChattyRepository {
         rpc("unfollow_page", buildJsonObject { put("p_page_id", pageId) })
     }
 
+    suspend fun deletePage(pageId: String) {
+        rpc("delete_page", buildJsonObject { put("p_page_id", pageId) })
+    }
+
+    suspend fun fetchPageMembers(pageId: String): List<PageMember> {
+        val rows = rpcArray("get_page_members", buildJsonObject { put("p_page_id", pageId) })
+        if (rows.isEmpty()) return emptyList()
+        val profiles = fetchAuthorMap(rows.map { it.str("user_id") }.toSet())
+        return rows.map { row ->
+            val userId = row.str("user_id")
+            val profile = profiles[userId]
+            PageMember(
+                userId = userId,
+                username = row.strOrNull("username") ?: profile?.username ?: "unknown",
+                displayName = row.strOrNull("display_name") ?: profile?.displayName ?: "Unavailable account",
+                avatarUrl = row.strOrNull("avatar_url") ?: profile?.avatarUrl,
+                role = row.strOrNull("role") ?: "follower",
+            )
+        }
+    }
+
+    suspend fun setPageMemberRole(pageId: String, userId: String, role: String) {
+        rpc(
+            "set_page_member_role",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_user_id", userId)
+                put("p_role", role)
+            },
+        )
+    }
+
+    suspend fun removePageMember(pageId: String, userId: String) {
+        rpc(
+            "remove_page_member",
+            buildJsonObject {
+                put("p_page_id", pageId)
+                put("p_user_id", userId)
+            },
+        )
+    }
+
     // ---------------------------------------------------------------------
     // Hashtags Overview & Results
     // ---------------------------------------------------------------------
@@ -2522,11 +2672,55 @@ class ChattyRepository {
     // ---------------------------------------------------------------------
     // Presence Session & Status
     // ---------------------------------------------------------------------
-    suspend fun presenceHeartbeat(sessionId: String, platform: String = "android"): String =
+    suspend fun presenceHeartbeat(
+        sessionId: String,
+        platform: String = "android",
+        authSessionId: String? = currentAuthSessionId(),
+    ): String =
         rpc("presence_heartbeat", buildJsonObject {
             put("p_session_id", sessionId)
             put("p_platform", platform)
+            if (!authSessionId.isNullOrBlank()) put("p_auth_session_id", authSessionId)
         })
+
+    fun currentAuthSessionId(): String? =
+        authSessionIdFromToken(SupabaseClientInstance.client.auth.currentSessionOrNull()?.accessToken)
+
+    suspend fun listMySessions(): List<ActiveSession> =
+        rpcArray("list_my_sessions").map {
+            ActiveSession(
+                sessionId = it.str("session_id"),
+                authSessionId = it.strOrNull("auth_session_id"),
+                platform = it.strOrNull("platform") ?: "android",
+                createdAt = it.str("created_at"),
+                lastSeenAt = it.str("last_seen_at"),
+                isCurrent = it.bool("is_current"),
+            )
+        }
+
+    suspend fun revokeMySession(authSessionId: String, currentAuthSessionId: String?): Boolean =
+        rpcScalar(
+            "revoke_my_session",
+            buildJsonObject {
+                put("p_auth_session_id", authSessionId)
+                if (!currentAuthSessionId.isNullOrBlank()) {
+                    put("p_current_auth_session_id", currentAuthSessionId)
+                }
+            },
+        ) == "true"
+
+    suspend fun clearOtherPresenceSessions(currentAuthSessionId: String?) {
+        runCatching {
+            rpc(
+                "clear_other_presence_sessions",
+                buildJsonObject {
+                    if (!currentAuthSessionId.isNullOrBlank()) {
+                        put("p_current_auth_session_id", currentAuthSessionId)
+                    }
+                },
+            )
+        }
+    }
 
     suspend fun presenceEnd(sessionId: String) {
         runCatching {

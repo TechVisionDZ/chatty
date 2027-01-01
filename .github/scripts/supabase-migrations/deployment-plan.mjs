@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 22 },
+  { length: 30 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -20,6 +20,14 @@ const V19 = EXPECTED_VERSIONS[18];
 const V20 = EXPECTED_VERSIONS[19];
 const V21 = EXPECTED_VERSIONS[20];
 const V22 = EXPECTED_VERSIONS[21];
+const V23 = EXPECTED_VERSIONS[22];
+const V24 = EXPECTED_VERSIONS[23];
+const V25 = EXPECTED_VERSIONS[24];
+const V26 = EXPECTED_VERSIONS[25];
+const V27 = EXPECTED_VERSIONS[26];
+const V28 = EXPECTED_VERSIONS[27];
+const V29 = EXPECTED_VERSIONS[28];
+const V30 = EXPECTED_VERSIONS[29];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -32,6 +40,16 @@ const SELECTABLE_RANGES = new Map([
   ['20', [V20]],
   ['21', [V21]],
   ['22', [V22]],
+  ['23', [V23]],
+  ['24', [V24]],
+  ['25', [V25]],
+  ['26', [V26]],
+  ['27', [V27]],
+  ['28', [V28]],
+  ['29', [V29]],
+  ['30', [V30]],
+  ['29-30', [V29, V30]],
+  ['23-30', [V23, V24, V25, V26, V27, V28, V29, V30]],
   ['14-15', [V14, V15]],
   ['13-15', [V13, V14, V15]],
   ['15-16', [V15, V16]],
@@ -235,6 +253,27 @@ function commandPlan(statusPath, planPath, range) {
 
   if (selectedVersions.includes(V22) && !remoteSet.has(V21) && !selectedVersions.includes(V21)) {
     fail(`Migration 22 (${V22}) requires migration 21 (${V21}) to be applied first.`);
+  }
+
+  for (const [previous, current] of [
+    [V22, V23],
+    [V23, V24],
+    [V24, V25],
+    [V25, V26],
+    [V26, V27],
+    [V27, V28],
+    [V28, V29],
+    [V29, V30],
+  ]) {
+    if (
+      selectedVersions.includes(current) &&
+      !remoteSet.has(previous) &&
+      !selectedVersions.includes(previous)
+    ) {
+      fail(
+        `Migration ${current.slice(-2)} (${current}) requires migration ${previous.slice(-2)} (${previous}) to be applied first.`,
+      );
+    }
   }
 
   const remoteAppliedBefore = EXPECTED_VERSIONS.filter((version) => remoteSet.has(version));

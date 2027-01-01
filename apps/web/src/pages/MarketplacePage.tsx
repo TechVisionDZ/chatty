@@ -60,6 +60,13 @@ export function MarketplacePage({ currentUserId, listingId }: MarketplacePagePro
   const [reportDetails, setReportDetails] = useState('');
   const [editStatus, setEditStatus] = useState<MarketplaceStatus>('available');
   const [addMediaInput, setAddMediaInput] = useState<MarketplaceMediaInput | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editCategory, setEditCategory] = useState<string>(MARKETPLACE_CATEGORIES[0]);
+  const [editPrice, setEditPrice] = useState('');
+  const [editCountry, setEditCountry] = useState('');
+  const [editAddress, setEditAddress] = useState('');
 
   // Create form state
   const [title, setTitle] = useState('');
@@ -186,6 +193,43 @@ export function MarketplacePage({ currentUserId, listingId }: MarketplacePagePro
       setMedia(await fetchListingMedia(detail.id));
       setAddMediaInput(null);
       setNotice('Media added.');
+    } catch (cause: unknown) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEdit = (row: MarketplaceListing) => {
+    setEditTitle(row.title);
+    setEditDescription(row.description);
+    setEditCategory(row.category || MARKETPLACE_CATEGORIES[0]);
+    setEditPrice(String(row.price));
+    setEditCountry(row.country ?? '');
+    setEditAddress(row.address ?? '');
+    setEditOpen(true);
+  };
+
+  const handleEditSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!detail) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateMarketplaceListing(detail.id, {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        category: editCategory,
+        price: Number(editPrice),
+        country: editCountry.trim() || null,
+        address: editAddress.trim() || null,
+      });
+      setEditOpen(false);
+      setNotice('Listing updated.');
+      await load();
+      await openDetail(detail.id);
     } catch (cause: unknown) {
       setError(errorMessage(cause));
     } finally {
@@ -634,6 +678,9 @@ export function MarketplacePage({ currentUserId, listingId }: MarketplacePagePro
                 </button>
               ) : (
                 <>
+                  <button type="button" onClick={() => openEdit(detail)} className={btnSecondary}>
+                    Edit listing
+                  </button>
                   <select
                     value={editStatus}
                     onChange={(event) => setEditStatus(event.target.value as MarketplaceStatus)}
@@ -689,6 +736,86 @@ export function MarketplacePage({ currentUserId, listingId }: MarketplacePagePro
               )}
             </div>
           </div>
+        </Modal>
+      )}
+
+      {editOpen && detail && (
+        <Modal open title="Edit listing" onClose={() => setEditOpen(false)}>
+          <form onSubmit={handleEditSubmit} className="space-y-3">
+            <label className="block">
+              <span className={labelClass}>Title</span>
+              <input
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                maxLength={150}
+                required
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Description</span>
+              <textarea
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                rows={4}
+                maxLength={5000}
+                required
+                className={inputClass}
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className={labelClass}>Category</span>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className={inputClass}
+                >
+                  {MARKETPLACE_CATEGORIES.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className={labelClass}>Price</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  required
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Country</span>
+                <input
+                  value={editCountry}
+                  onChange={(e) => setEditCountry(e.target.value)}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            <label className="block">
+              <span className={labelClass}>Address / Location</span>
+              <input
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                className={inputClass}
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditOpen(false)} className={btnSecondary}>
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className={btnPrimary}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 

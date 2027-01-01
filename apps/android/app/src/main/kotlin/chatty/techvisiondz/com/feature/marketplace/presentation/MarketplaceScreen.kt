@@ -106,6 +106,13 @@ fun MarketplaceRoute(
     var editStatus by remember { mutableStateOf("available") }
     var reportFor by remember { mutableStateOf<MarketplaceListing?>(null) }
     var shareFor by remember { mutableStateOf<MarketplaceListing?>(null) }
+    var editOpen by remember { mutableStateOf(false) }
+    var editTitle by remember { mutableStateOf("") }
+    var editDescription by remember { mutableStateOf("") }
+    var editPrice by remember { mutableStateOf("") }
+    var editCategory by remember { mutableStateOf(MarketplaceCategories.first()) }
+    var editCountry by remember { mutableStateOf("") }
+    var editAddress by remember { mutableStateOf("") }
 
     fun load() {
         scope.launch {
@@ -438,6 +445,15 @@ fun MarketplaceRoute(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(enabled = !busy, onClick = {
+                                editTitle = listing.title
+                                editDescription = listing.description
+                                editPrice = listing.price.toString()
+                                editCategory = listing.category.takeIf { it in MarketplaceCategories } ?: MarketplaceCategories.first()
+                                editCountry = listing.country.orEmpty()
+                                editAddress = listing.address.orEmpty()
+                                editOpen = true
+                            }) { Text("Edit listing") }
+                            OutlinedButton(enabled = !busy, onClick = {
                                 scope.launch {
                                     busy = true
                                     runCatching {
@@ -470,6 +486,73 @@ fun MarketplaceRoute(
                 }
             },
             confirmButton = { TextButton(onClick = { detail = null }) { Text("Close") } },
+        )
+    }
+
+    val editingListing = detail
+    if (editOpen && editingListing != null) {
+        AlertDialog(
+            onDismissRequest = { editOpen = false },
+            title = { Text("Edit listing") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editDescription, onValueChange = { editDescription = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editPrice, onValueChange = { editPrice = it }, label = { Text("Price") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        MarketplaceCategories.forEach { item ->
+                            OutlinedButton(onClick = { editCategory = item }) {
+                                Text(if (editCategory == item) "● $item" else item, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = editCountry, onValueChange = { editCountry = it }, label = { Text("Country") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editAddress, onValueChange = { editAddress = it }, label = { Text("Address / Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(enabled = !busy, onClick = {
+                    val parsedPrice = editPrice.toDoubleOrNull()
+                    if (editTitle.isBlank() || editDescription.isBlank() || parsedPrice == null || parsedPrice < 0) {
+                        error = "Enter a title, description and a valid price."
+                        return@Button
+                    }
+                    scope.launch {
+                        busy = true
+                        runCatching {
+                            repo.updateMarketplaceListing(
+                                editingListing.id,
+                                buildJsonObject {
+                                    put("title", editTitle.trim())
+                                    put("description", editDescription.trim())
+                                    put("category", editCategory)
+                                    put("price", parsedPrice)
+                                    if (editCountry.isNotBlank()) put("country", editCountry.trim())
+                                    if (editAddress.isNotBlank()) put("address", editAddress.trim())
+                                },
+                            )
+                        }.onSuccess {
+                            editOpen = false
+                            notice = "Listing updated."
+                            detail = editingListing.copy(
+                                title = editTitle.trim(),
+                                description = editDescription.trim(),
+                                category = editCategory,
+                                price = parsedPrice,
+                                country = editCountry.trim().ifBlank { null },
+                                address = editAddress.trim().ifBlank { null },
+                            )
+                            load()
+                        }.onFailure { error = it.userMessage() }
+                        busy = false
+                    }
+                }) { Text("Save changes") }
+            },
+            dismissButton = { TextButton(onClick = { editOpen = false }) { Text("Cancel") } },
         )
     }
 

@@ -106,7 +106,13 @@ function ProfileEditor({
     for (const field of EXTENDED_PROFILE_FIELDS) {
       const value = profile[field.key];
       initial[field.key] =
-        typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : '';
+        typeof value === 'string'
+          ? value
+          : typeof value === 'number'
+            ? String(value)
+            : Array.isArray(value)
+              ? value.join(', ')
+              : '';
     }
     return initial;
   });
@@ -159,6 +165,8 @@ function ProfileEditor({
           .split(',')
           .map((item) => item.trim())
           .filter((item) => item.length > 0),
+        age: extended.age?.trim() ? Number(extended.age.trim()) : null,
+        phone_number: extended.phone_number?.trim() || null,
         social_links: validatedLinks.links,
         privacy_settings: privacy,
       };

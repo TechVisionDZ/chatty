@@ -114,6 +114,15 @@ fun JobsRoute(
     var coverLetter by remember { mutableStateOf("") }
     var resumeUrl by remember { mutableStateOf("") }
     var reportFor by remember { mutableStateOf<JobListing?>(null) }
+    var editOpen by remember { mutableStateOf(false) }
+    var editTitle by remember { mutableStateOf("") }
+    var editCompany by remember { mutableStateOf("") }
+    var editDescription by remember { mutableStateOf("") }
+    var editCategory by remember { mutableStateOf(JobCategories.first()) }
+    var editSalaryMin by remember { mutableStateOf("") }
+    var editSalaryMax by remember { mutableStateOf("") }
+    var editCountry by remember { mutableStateOf("") }
+    var editCity by remember { mutableStateOf("") }
     var shareFor by remember { mutableStateOf<JobListing?>(null) }
 
     fun load() {
@@ -423,6 +432,17 @@ fun JobsRoute(
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(enabled = !busy, onClick = {
+                                editTitle = job.title
+                                editCompany = job.companyName
+                                editDescription = job.description
+                                editCategory = job.category.takeIf { it in JobCategories } ?: JobCategories.first()
+                                editSalaryMin = job.salaryMin?.toString().orEmpty()
+                                editSalaryMax = job.salaryMax?.toString().orEmpty()
+                                editCountry = job.country.orEmpty()
+                                editCity = job.city.orEmpty()
+                                editOpen = true
+                            }) { Text("Edit job") }
+                            OutlinedButton(enabled = !busy, onClick = {
                                 scope.launch {
                                     busy = true
                                     runCatching { repo.updateJob(job.id, buildJsonObject { put("status", editStatus) }) }
@@ -495,6 +515,84 @@ fun JobsRoute(
                 }
             },
             confirmButton = { TextButton(onClick = { detail = null; applyOpen = false }) { Text("Close") } },
+        )
+    }
+
+    val editingJob = detail
+    if (editOpen && editingJob != null) {
+        AlertDialog(
+            onDismissRequest = { editOpen = false },
+            title = { Text("Edit job") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(value = editTitle, onValueChange = { editTitle = it }, label = { Text("Job title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editCompany, onValueChange = { editCompany = it }, label = { Text("Company name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editDescription, onValueChange = { editDescription = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        JobCategories.forEach { item ->
+                            OutlinedButton(onClick = { editCategory = item }) {
+                                Text(if (editCategory == item) "● $item" else item, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = editSalaryMin, onValueChange = { editSalaryMin = it }, label = { Text("Salary min") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editSalaryMax, onValueChange = { editSalaryMax = it }, label = { Text("Salary max") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editCountry, onValueChange = { editCountry = it }, label = { Text("Country") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editCity, onValueChange = { editCity = it }, label = { Text("City") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(enabled = !busy, onClick = {
+                    if (editTitle.isBlank() || editCompany.isBlank() || editDescription.isBlank()) {
+                        error = "Enter a title, company name and description."
+                        return@Button
+                    }
+                    val minSalary = editSalaryMin.toDoubleOrNull()
+                    val maxSalary = editSalaryMax.toDoubleOrNull()
+                    if (minSalary != null && maxSalary != null && maxSalary < minSalary) {
+                        error = "Maximum salary must be at least the minimum salary."
+                        return@Button
+                    }
+                    scope.launch {
+                        busy = true
+                        runCatching {
+                            repo.updateJob(
+                                editingJob.id,
+                                buildJsonObject {
+                                    put("title", editTitle.trim())
+                                    put("company_name", editCompany.trim())
+                                    put("description", editDescription.trim())
+                                    put("category", editCategory)
+                                    if (minSalary != null) put("salary_min", minSalary)
+                                    if (maxSalary != null) put("salary_max", maxSalary)
+                                    if (editCountry.isNotBlank()) put("country", editCountry.trim())
+                                    if (editCity.isNotBlank()) put("city", editCity.trim())
+                                },
+                            )
+                        }.onSuccess {
+                            editOpen = false
+                            notice = "Job updated."
+                            detail = editingJob.copy(
+                                title = editTitle.trim(),
+                                companyName = editCompany.trim(),
+                                description = editDescription.trim(),
+                                category = editCategory,
+                                salaryMin = minSalary,
+                                salaryMax = maxSalary,
+                                country = editCountry.trim().ifBlank { null },
+                                city = editCity.trim().ifBlank { null },
+                            )
+                            load()
+                        }.onFailure { error = it.userMessage() }
+                        busy = false
+                    }
+                }) { Text("Save changes") }
+            },
+            dismissButton = { TextButton(onClick = { editOpen = false }) { Text("Cancel") } },
         )
     }
 

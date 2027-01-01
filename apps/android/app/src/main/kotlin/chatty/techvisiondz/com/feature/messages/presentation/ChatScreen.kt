@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +42,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import chatty.techvisiondz.com.core.data.ChattyRepository
 import chatty.techvisiondz.com.core.model.ConversationItem
 import chatty.techvisiondz.com.core.model.Message
+import chatty.techvisiondz.com.core.model.SearchUserRow
 import chatty.techvisiondz.com.core.ui.EmptyState
 import chatty.techvisiondz.com.core.ui.ErrorBanner
 import chatty.techvisiondz.com.core.ui.LoadingRow
@@ -63,6 +67,9 @@ data class ChatUiState(
     val message: String? = null,
     val editingMessageId: String? = null,
     val typingUsers: List<String> = emptyList(),
+    val memberSearchQuery: String = "",
+    val memberSearchResults: List<SearchUserRow> = emptyList(),
+    val isSearchingMembers: Boolean = false,
 )
 
 class ChatViewModel(
@@ -214,6 +221,52 @@ class ChatViewModel(
                 .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
         }
     }
+
+    fun updateMemberSearchQuery(value: String) =
+        _uiState.update { it.copy(memberSearchQuery = value) }
+
+    fun searchUsersToAdd() {
+        val query = _uiState.value.memberSearchQuery.trim()
+        if (query.isEmpty()) {
+            _uiState.update { it.copy(memberSearchResults = emptyList()) }
+            return
+        }
+        _uiState.update { it.copy(isSearchingMembers = true) }
+        viewModelScope.launch {
+            runCatching { repo.searchUsers(query, 20) }
+                .onSuccess { results ->
+                    _uiState.update { it.copy(memberSearchResults = results, isSearchingMembers = false) }
+                }
+                .onFailure { cause ->
+                    _uiState.update { it.copy(isSearchingMembers = false, message = cause.userMessage()) }
+                }
+        }
+    }
+
+    fun addMember(userId: String) {
+        viewModelScope.launch {
+            runCatching { repo.addConversationMembers(conversationId, listOf(userId)) }
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            memberSearchQuery = "",
+                            memberSearchResults = emptyList(),
+                            message = "Member added to the group.",
+                        )
+                    }
+                    refresh()
+                }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
+
+    fun setMemberRole(userId: String, role: String) {
+        viewModelScope.launch {
+            runCatching { repo.setConversationMemberRole(conversationId, userId, role) }
+                .onSuccess { refresh() }
+                .onFailure { cause -> _uiState.update { it.copy(message = cause.userMessage()) } }
+        }
+    }
 }
 
 @Composable
@@ -254,6 +307,10 @@ fun ChatRoute(
         onReact = viewModel::toggleReaction,
         onToggleMute = viewModel::toggleMute,
         onLeave = { viewModel.leaveConversation(onBack) },
+        onMemberSearchQueryChanged = viewModel::updateMemberSearchQuery,
+        onSearchMembers = viewModel::searchUsersToAdd,
+        onAddMember = viewModel::addMember,
+        onSetMemberRole = viewModel::setMemberRole,
     )
 }
 
@@ -273,10 +330,16 @@ fun ChatScreen(
     onReact: (Message, String) -> Unit,
     onToggleMute: () -> Unit,
     onLeave: () -> Unit,
+    onMemberSearchQueryChanged: (String) -> Unit = {},
+    onSearchMembers: () -> Unit = {},
+    onAddMember: (String) -> Unit = {},
+    onSetMemberRole: (String, String) -> Unit = { _, _ -> },
 ) {
     var input by remember { mutableStateOf("") }
+    var showMembers by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val conversation = state.conversation
+    val viewerIsOwner = conversation?.members?.any { it.id == viewerId && it.role == "owner" } == true
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.size - 1)
     }
@@ -291,6 +354,7 @@ fun ChatScreen(
                 if (conversation != null) {
                     TextButton(onClick = onToggleMute) { Text(if (conversation.isMuted) "Unmute" else "Mute") }
                     if (conversation.kind == "group") {
+                        TextButton(onClick = { showMembers = true }) { Text("Members") }
                         TextButton(onClick = onLeave) { Text("Leave") }
                     }
                 }
@@ -420,5 +484,96 @@ fun ChatScreen(
                 enabled = input.isNotBlank() && !state.isSending,
             ) { Text(if (state.isSending) "…" else "Send") }
         }
+    }
+
+    if (showMembers && conversation != null && conversation.kind == "group") {
+        AlertDialog(
+            onDismissRequest = { showMembers = false },
+            title = { Text("Group members") },
+            confirmButton = {
+                TextButton(onClick = { showMembers = false }) { Text("Close") }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    conversation.members.forEach { member ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(member.displayName, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(
+                                    "@${member.username} · ${member.role}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (viewerIsOwner && member.role != "owner" && member.id != viewerId) {
+                                TextButton(
+                                    onClick = {
+                                        onSetMemberRole(
+                                            member.id,
+                                            if (member.role == "admin") "member" else "admin",
+                                        )
+                                    },
+                                ) {
+                                    Text(
+                                        if (member.role == "admin") "Demote" else "Make admin",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (viewerIsOwner) {
+                        Text(
+                            "Add people",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = state.memberSearchQuery,
+                                onValueChange = onMemberSearchQueryChanged,
+                                label = { Text("Search users") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                onClick = onSearchMembers,
+                                enabled = !state.isSearchingMembers && state.memberSearchQuery.isNotBlank(),
+                            ) { Text(if (state.isSearchingMembers) "…" else "Search") }
+                        }
+                        val existingIds = conversation.members.map { it.id }.toSet()
+                        state.memberSearchResults
+                            .filter { it.id !in existingIds }
+                            .forEach { user ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(user.displayName, fontWeight = FontWeight.Medium, maxLines = 1)
+                                        Text(
+                                            "@${user.username}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    TextButton(onClick = { onAddMember(user.id) }) { Text("Add") }
+                                }
+                            }
+                    }
+                }
+            },
+        )
     }
 }

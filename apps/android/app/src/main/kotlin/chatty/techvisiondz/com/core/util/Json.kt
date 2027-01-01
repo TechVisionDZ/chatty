@@ -129,3 +129,15 @@ fun initials(name: String): String =
         .joinToString("") { it.first().uppercase() }.ifBlank { "?" }
 
 fun String.normalizeTag(): String = trim().removePrefix("#").lowercase().filter { it.isLetterOrDigit() || it == '_' }
+
+/** Reads the Supabase Auth `session_id` claim from an access token (JWT). */
+fun authSessionIdFromToken(accessToken: String?): String? {
+    if (accessToken.isNullOrBlank()) return null
+    return runCatching {
+        val payload = accessToken.split(".").getOrNull(1) ?: return@runCatching null
+        val decoded = String(java.util.Base64.getUrlDecoder().decode(payload))
+        val obj = ChattyJson.parseToJsonElement(decoded) as? JsonObject ?: return@runCatching null
+        obj.strOrNull("session_id")
+    }.getOrNull()
+
+}

@@ -212,11 +212,92 @@ export interface UserPresenceStatus {
   readonly last_seen_visible: boolean;
 }
 
-export async function presenceHeartbeat(sessionId: string, platform = 'web'): Promise<void> {
+export async function presenceHeartbeat(
+  sessionId: string,
+  platform = 'web',
+  authSessionId: string | null = null,
+): Promise<void> {
   const { error } = await supabase.rpc('presence_heartbeat', {
     p_session_id: sessionId,
     p_platform: platform,
+    p_auth_session_id: authSessionId,
   });
+  throwIfError(error);
+}
+
+/** Reads the Supabase Auth `session_id` claim from an access token (JWT). */
+export function decodeAuthSessionId(accessToken: string | null | undefined): string | null {
+  if (!accessToken) {
+    return null;
+  }
+  try {
+    const payload = accessToken.split('.')[1];
+    if (!payload) {
+      return null;
+    }
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+    const decoded = JSON.parse(atob(padded)) as { session_id?: unknown };
+    return typeof decoded.session_id === 'string' && decoded.session_id.length > 0
+      ? decoded.session_id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ActiveSession {
+  readonly session_id: string;
+  readonly auth_session_id: string | null;
+  readonly platform: string;
+  readonly created_at: string;
+  readonly last_seen_at: string;
+  readonly is_current?: boolean;
+}
+
+export async function fetchMySessions(): Promise<ActiveSession[]> {
+  const { data, error } = await supabase.rpc('list_my_sessions');
+  throwIfError(error);
+  return (data ?? []) as unknown as ActiveSession[];
+}
+
+/** Revokes one other Supabase Auth session (server-side token revocation). */
+export async function revokeMySession(
+  authSessionId: string,
+  currentAuthSessionId: string | null,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('revoke_my_session', {
+    p_auth_session_id: authSessionId,
+    p_current_auth_session_id: currentAuthSessionId,
+  });
+  throwIfError(error);
+  return Boolean(data);
+}
+
+/** Ends session revocation for all other devices using Supabase Auth scope. */
+export async function signOutOtherDevices(): Promise<void> {
+  const { error } = await supabase.auth.signOut({ scope: 'others' });
+  throwIfError(error);
+}
+
+/** Ends every Supabase Auth session for this account, including the current one. */
+export async function signOutAllDevices(): Promise<void> {
+  const { error } = await supabase.auth.signOut({ scope: 'global' });
+  throwIfError(error);
+}
+
+export async function clearOtherPresenceSessions(
+  currentAuthSessionId: string | null,
+): Promise<number> {
+  const { data, error } = await supabase.rpc('clear_other_presence_sessions', {
+    p_current_auth_session_id: currentAuthSessionId,
+  });
+  throwIfError(error);
+  return typeof data === 'number' ? data : 0;
+}
+
+export async function changePassword(newPassword: string): Promise<void> {
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
   throwIfError(error);
 }
 

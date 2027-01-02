@@ -190,7 +190,7 @@ jobs:
               exit 1
             fi
             verify_suffix="${version: -2}"
-            if [[ ! "${verify_suffix}" =~ ^(13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33)$ ]]; then
+            if [[ ! "${verify_suffix}" =~ ^(13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34)$ ]]; then
               echo "::error::Refusing to execute unexpected migration version: ${version}"
               exit 1
             fi

@@ -81,6 +81,7 @@ const verifyFiles = [
   'verify_31.sql',
   'verify_32.sql',
   'verify_33.sql',
+  'verify_34.sql',
 ];
 
 test('all verification SQL files are SELECT-only and read-only compatible', () => {
@@ -132,6 +133,7 @@ test('verification SQL files return exact success and clear failure markers', ()
     'verify_31.sql': ['CHATTY_DEPLOY_VERIFY_31_OK', 'CHATTY_DEPLOY_VERIFY_31_FAILED'],
     'verify_32.sql': ['CHATTY_DEPLOY_VERIFY_32_OK', 'CHATTY_DEPLOY_VERIFY_32_FAILED'],
     'verify_33.sql': ['CHATTY_DEPLOY_VERIFY_33_OK', 'CHATTY_DEPLOY_VERIFY_33_FAILED'],
+    'verify_34.sql': ['CHATTY_DEPLOY_VERIFY_34_OK', 'CHATTY_DEPLOY_VERIFY_34_FAILED'],
   };
   for (const [name, markers] of Object.entries(expectedMarkers)) {
     const raw = fs.readFileSync(path.join(SCRIPT_DIR, name), 'utf8');

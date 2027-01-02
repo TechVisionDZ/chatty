@@ -85,6 +85,7 @@ import chatty.techvisiondz.com.feature.settings.presentation.ContentPreferencesR
 import chatty.techvisiondz.com.feature.settings.presentation.GuidelinesScreen
 import chatty.techvisiondz.com.feature.settings.presentation.PermissionsScreen
 import chatty.techvisiondz.com.feature.settings.presentation.PrivacyPolicyScreen
+import chatty.techvisiondz.com.feature.settings.presentation.ReportProblemScreen
 import chatty.techvisiondz.com.feature.settings.presentation.SettingsRoute
 import chatty.techvisiondz.com.feature.settings.presentation.TermsScreen
 import chatty.techvisiondz.com.feature.shorts.presentation.ShortsRoute
@@ -195,6 +196,7 @@ sealed interface ChattyScreen {
     data class Legal(val doc: String) : ChattyScreen
     data object Permissions : ChattyScreen
     data object About : ChattyScreen
+    data object ReportProblem : ChattyScreen
     data class Hashtag(val tag: String) : ChattyScreen
 }
 
@@ -529,6 +531,7 @@ private fun ChattyShell(
                             onOpenAbout = { navigate(ChattyScreen.About) },
                             onOpenSaved = { navigate(ChattyScreen.Saved) },
                             onOpenContentPreferences = { navigate(ChattyScreen.ContentPreferences) },
+                            onOpenReportProblem = { navigate(ChattyScreen.ReportProblem) },
                         )
                         ChattyScreen.ContentPreferences -> ContentPreferencesRoute(
                             viewerId = userId,
@@ -545,6 +548,7 @@ private fun ChattyShell(
                         }
                         ChattyScreen.Permissions -> PermissionsScreen(onBack = { back() })
                         ChattyScreen.About -> AboutScreen(onBack = { back() })
+                        ChattyScreen.ReportProblem -> ReportProblemScreen(currentUserId = userId, onBack = { back() })
                         is ChattyScreen.Hashtag -> HashtagRoute(
                             viewerId = userId,
                             tag = current.tag,

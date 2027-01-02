@@ -2810,6 +2810,31 @@ class ChattyRepository {
 
 
 
+    suspend fun submitUserReport(
+        category: String,
+        subject: String,
+        description: String,
+        screenshotUrl: String? = null,
+    ): Boolean {
+        rpc("submit_user_report", buildJsonObject {
+            put("p_category", category)
+            put("p_subject", subject.trim())
+            put("p_description", description.trim())
+            put("p_platform", "android")
+            put("p_app_version", chatty.techvisiondz.com.BuildConfig.VERSION_NAME)
+            put("p_screenshot_url", screenshotUrl)
+        })
+        return true
+    }
+
+    suspend fun uploadReportScreenshot(userId: String, bytes: ByteArray, fileName: String): String {
+        if (bytes.size > 5 * 1024 * 1024) {
+            throw IllegalArgumentException("Screenshot file size must not exceed 5 MB.")
+        }
+        val uploaded = uploadPublicMedia("report-attachments", userId, bytes, "image/png", "png")
+        return uploaded.url
+    }
+
     private fun JsonObject.toPageSummary(): PageSummary =
         PageSummary(
             id = str("id"),

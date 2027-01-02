@@ -42,8 +42,8 @@ import chatty.techvisiondz.com.R
 import chatty.techvisiondz.com.core.ui.ScreenHeader
 
 private const val LEGAL_UPDATED = "25 December 2026"
-private const val WEBSITE_URL = "https://github.com/TechVisionDZ/chatty"
-private const val SUPPORT_URL = "https://github.com/TechVisionDZ/chatty/issues"
+private const val WEBSITE_URL = "https://chatty.com"
+private const val SUPPORT_URL = "mailto:chatty@techvisiondz.com"
 
 @Composable
 private fun LegalSection(title: String, content: @Composable () -> Unit) {

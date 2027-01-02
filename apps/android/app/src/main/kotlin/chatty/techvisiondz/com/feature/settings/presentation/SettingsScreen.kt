@@ -311,6 +311,7 @@ fun SettingsRoute(
     onOpenAbout: () -> Unit = {},
     onOpenSaved: () -> Unit = {},
     onOpenContentPreferences: () -> Unit = {},
+    onOpenReportProblem: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(key = "settings-$viewerId") { SettingsViewModel(viewerId) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -338,6 +339,7 @@ fun SettingsRoute(
         onOpenAbout = onOpenAbout,
         onOpenSaved = onOpenSaved,
         onOpenContentPreferences = onOpenContentPreferences,
+        onOpenReportProblem = onOpenReportProblem,
         onDismissMessage = viewModel::clearMessage,
     )
 }
@@ -367,6 +369,7 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit = {},
     onOpenSaved: () -> Unit = {},
     onOpenContentPreferences: () -> Unit = {},
+    onOpenReportProblem: () -> Unit = {},
     onDismissMessage: () -> Unit,
 ) {
     var confirmDeactivate by remember { mutableStateOf(false) }
@@ -498,6 +501,16 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onOpenPrivacy) { Text("Read the Privacy Policy") }
                         OutlinedButton(onClick = onOpenSaved) { Text("Saved posts") }
                     }
+                }
+            }
+            item {
+                SettingsSection("Report a Problem") {
+                    Text(
+                        "Send bug reports, security concerns, abuse reports or feedback directly to our support team (chatty@techvisiondz.com).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = onOpenReportProblem) { Text("Report a Problem") }
                 }
             }
             item {

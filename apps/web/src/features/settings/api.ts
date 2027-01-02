@@ -1,3 +1,4 @@
+import { APP_INFO } from '@/lib/appInfo';
 import { supabase } from '@/lib/supabase';
 
 interface PostgrestErrorLike {
@@ -300,4 +301,52 @@ export async function getUserPresenceStatus(userId: string): Promise<UserPresenc
   const { data, error } = await supabase.rpc('get_user_presence_status', { p_user_id: userId });
   throwIfError(error);
   return data as unknown as UserPresenceStatus;
+}
+
+export type ReportCategory = 'bug' | 'account' | 'security' | 'abuse' | 'feature' | 'other';
+
+export interface SubmitReportInput {
+  readonly category: ReportCategory;
+  readonly subject: string;
+  readonly description: string;
+  readonly screenshotUrl?: string | null;
+}
+
+export interface ReportSubmissionResult {
+  readonly id: string;
+  readonly status: string;
+  readonly recipient: string;
+  readonly created_at: string;
+}
+
+export async function submitUserReport(input: SubmitReportInput): Promise<ReportSubmissionResult> {
+  const { data, error } = await supabase.rpc('submit_user_report', {
+    p_category: input.category,
+    p_subject: input.subject.trim(),
+    p_description: input.description.trim(),
+    p_platform: 'web',
+    p_app_version: APP_INFO.version,
+    p_screenshot_url: input.screenshotUrl ?? null,
+  });
+  throwIfError(error);
+  return data as unknown as ReportSubmissionResult;
+}
+
+export async function uploadReportScreenshot(userId: string, file: File): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Screenshot file size must not exceed 5 MB.');
+  }
+  const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('Screenshot must be a JPEG, PNG or WebP image.');
+  }
+  const extension = file.name.split('.').pop() ?? 'png';
+  const filePath = `${userId}/${Date.now()}_${Math.random().toString(36).slice(2)}.${extension}`;
+  const { error } = await supabase.storage.from('report-attachments').upload(filePath, file, {
+    cacheControl: '3600',
+    upsert: false,
+  });
+  throwIfError(error);
+  const { data } = supabase.storage.from('report-attachments').getPublicUrl(filePath);
+  return data.publicUrl;
 }

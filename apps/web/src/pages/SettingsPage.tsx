@@ -40,9 +40,12 @@ import {
   savePreferences,
   signOutAllDevices,
   signOutOtherDevices,
+  submitUserReport,
+  uploadReportScreenshot,
   type ActiveSession,
   type NotificationGroup,
   type PreferencesPatch,
+  type ReportCategory,
   type UserPreferences,
 } from '@/features/settings/api';
 import { APP_INFO } from '@/lib/appInfo';
@@ -87,6 +90,56 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordBusy, setPasswordBusy] = useState(false);
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState<ReportCategory>('bug');
+  const [reportSubject, setReportSubject] = useState('');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportFile, setReportFile] = useState<File | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const handleReportSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setReportError(null);
+    setReportNotice(null);
+    const sub = reportSubject.trim();
+    const desc = reportDescription.trim();
+    if (sub.length < 3 || sub.length > 200) {
+      setReportError('Subject must be between 3 and 200 characters.');
+      return;
+    }
+    if (desc.length < 10 || desc.length > 5000) {
+      setReportError('Description must be at least 10 characters.');
+      return;
+    }
+    setReportBusy(true);
+    try {
+      let screenshotUrl: string | null = null;
+      if (reportFile) {
+        if (reportFile.size > 5 * 1024 * 1024) {
+          throw new Error('Screenshot file size must not exceed 5 MB.');
+        }
+        screenshotUrl = await uploadReportScreenshot(currentUserId, reportFile);
+      }
+      await submitUserReport({
+        category: reportCategory,
+        subject: sub,
+        description: desc,
+        screenshotUrl,
+      });
+      setReportNotice(t('report.success'));
+      setReportSubject('');
+      setReportDescription('');
+      setReportFile(null);
+      setTimeout(() => setReportOpen(false), 2500);
+    } catch (err) {
+      setReportError(errorMessage(err));
+    } finally {
+      setReportBusy(false);
+    }
+  };
 
   const refreshSessions = useCallback(async () => {
     try {
@@ -876,6 +929,30 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
         </div>
       </section>
 
+      <section className="space-y-3 rounded-2xl border border-slate-200/80 bg-white/80 p-4 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <div className="flex items-center gap-3">
+          <Icon3D name="report" className="size-6 text-amber-500" decorative />
+          <div>
+            <h2 className="text-base font-semibold">{t('settings.reportProblem')}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t('settings.reportProblem.desc')}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setReportError(null);
+            setReportNotice(null);
+            setReportOpen(true);
+          }}
+          className={btnPrimary}
+        >
+          <Icon3D name="report" className="size-5" decorative />
+          {t('settings.reportProblem.open')}
+        </button>
+      </section>
+
       <section className="space-y-2 rounded-2xl border border-slate-200/80 bg-white/80 p-4 text-sm dark:border-slate-800/80 dark:bg-slate-900/60">
         {sectionTitle('help', t('settings.legal'))}
         <div className="flex flex-wrap gap-3">
@@ -941,6 +1018,117 @@ export function SettingsPage({ currentUserId, email }: SettingsPageProps) {
           </a>
         </div>
       </section>
+
+      <Modal
+        open={reportOpen}
+        title={t('settings.reportProblem')}
+        onClose={() => setReportOpen(false)}
+      >
+        <form onSubmit={(event) => void handleReportSubmit(event)} className="space-y-4">
+          {reportNotice && (
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400" role="status">
+              {reportNotice}
+            </div>
+          )}
+          {reportError && (
+            <div className={alertClass} role="alert">
+              {reportError}
+            </div>
+          )}
+
+          <div>
+            <label className={labelClass}>{t('report.category')}</label>
+            <select
+              value={reportCategory}
+              onChange={(e) => setReportCategory(e.target.value as ReportCategory)}
+              className={inputClass}
+            >
+              <option value="bug">{t('report.category.bug')}</option>
+              <option value="account">{t('report.category.account')}</option>
+              <option value="security">{t('report.category.security')}</option>
+              <option value="abuse">{t('report.category.abuse')}</option>
+              <option value="feature">{t('report.category.feature')}</option>
+              <option value="other">{t('report.category.other')}</option>
+            </select>
+          </div>
+
+          <div>
+            <label className={labelClass}>{t('report.subject')} *</label>
+            <input
+              type="text"
+              required
+              value={reportSubject}
+              onChange={(e) => setReportSubject(e.target.value)}
+              placeholder={t('report.subject.placeholder')}
+              className={inputClass}
+              maxLength={200}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>{t('report.description')} *</label>
+            <textarea
+              required
+              rows={4}
+              value={reportDescription}
+              onChange={(e) => setReportDescription(e.target.value)}
+              placeholder={t('report.description.placeholder')}
+              className={inputClass}
+              maxLength={5000}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>{t('report.screenshot')}</label>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                if (file && file.size > 5 * 1024 * 1024) {
+                  setReportError(t('report.error.fileSize'));
+                  setReportFile(null);
+                  e.target.value = '';
+                } else {
+                  setReportError(null);
+                  setReportFile(file);
+                }
+              }}
+              className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200 dark:file:bg-slate-800 dark:file:text-slate-200"
+            />
+            {reportFile && (
+              <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
+                <span>{reportFile.name} ({(reportFile.size / 1024 / 1024).toFixed(2)} MB)</span>
+                <button
+                  type="button"
+                  onClick={() => setReportFile(null)}
+                  className="text-rose-500 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setReportOpen(false)}
+              className={btnSecondary}
+              disabled={reportBusy}
+            >
+              {t('app.cancel')}
+            </button>
+            <button
+              type="submit"
+              disabled={reportBusy || !reportSubject.trim() || reportDescription.trim().length < 10}
+              className={btnPrimary}
+            >
+              {reportBusy ? t('report.submitting') : t('report.submit')}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={deleteOpen}

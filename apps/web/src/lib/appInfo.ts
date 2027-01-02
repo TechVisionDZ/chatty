@@ -4,8 +4,9 @@ export const APP_INFO = {
   description:
     'Chatty is a modern social network for sharing posts, stories, pages and groups with people around the world.',
   publisher: 'TECH VISION DZ',
-  website: 'https://github.com/TechVisionDZ/chatty',
-  support: 'https://github.com/TechVisionDZ/chatty/issues',
+  website: 'https://chatty.com',
+  support: 'mailto:chatty@techvisiondz.com',
+  supportEmail: 'chatty@techvisiondz.com',
   repository: 'https://github.com/TechVisionDZ/chatty',
-  updated: '25 December 2026',
+  updated: '1 January 2027',
 } as const;

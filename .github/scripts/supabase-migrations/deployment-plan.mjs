@@ -6,7 +6,7 @@ const MIGRATIONS_DIR = 'supabase/migrations';
 const VERSION_PREFIX = '202603010000';
 const BASELINE_COUNT = 12;
 const EXPECTED_VERSIONS = Array.from(
-  { length: 33 },
+  { length: 34 },
   (_, index) => `${VERSION_PREFIX}${String(index + 1).padStart(2, '0')}`,
 );
 const EXPECTED_SET = new Set(EXPECTED_VERSIONS);
@@ -31,6 +31,7 @@ const V30 = EXPECTED_VERSIONS[29];
 const V31 = EXPECTED_VERSIONS[30];
 const V32 = EXPECTED_VERSIONS[31];
 const V33 = EXPECTED_VERSIONS[32];
+const V34 = EXPECTED_VERSIONS[33];
 const BASELINE_VERSIONS = EXPECTED_VERSIONS.slice(0, BASELINE_COUNT);
 
 const SELECTABLE_RANGES = new Map([
@@ -54,6 +55,12 @@ const SELECTABLE_RANGES = new Map([
   ['31', [V31]],
   ['32', [V32]],
   ['33', [V33]],
+  ['34', [V34]],
+  ['33-34', [V33, V34]],
+  ['32-34', [V32, V33, V34]],
+  ['31-34', [V31, V32, V33, V34]],
+  ['30-34', [V30, V31, V32, V33, V34]],
+  ['23-34', [V23, V24, V25, V26, V27, V28, V29, V30, V31, V32, V33, V34]],
   ['32-33', [V32, V33]],
   ['31-33', [V31, V32, V33]],
   ['30-33', [V30, V31, V32, V33]],
